@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wolfbound: Battle for the Pack</title>
+<style>
+:root{color-scheme:dark;--sky:#141c3a;--moon:#e8e4cf;--blood:#a3293a;--pine:#24443f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--sky);color:var(--moon);font:16px/1.5 Georgia,serif;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));max-width:760px;margin:auto;user-select:none;-webkit-user-select:none}
+h1{font-size:2.6rem;text-align:center;letter-spacing:.06em}
+p{margin:8px 0}
+button{font:inherit;color:var(--moon);background:var(--pine);border:1px solid #6f8f86;border-radius:6px;padding:10px;cursor:pointer}
+#menu button{display:block;width:100%;text-align:left;margin:8px 0}
+canvas{width:100%;display:block;border-radius:6px;background:#000}
+#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;touch-action:none}
+#pad button{touch-action:none;padding:14px 2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="art" width="640" height="360"></canvas>
+<button id="snd">Sound: on</button>
+<section id="menu"></section>
+<section id="game" hidden>
+<canvas id="c" width="640" height="360"></canvas>
+<div id="pad">
+<button data-k="a">Left</button><button data-k="d">Right</button><button data-k="s">Block</button><button data-k="l">Dodge</button>
+<button data-k="j">Attack</button><button data-k="k">Heavy</button><button data-k="i">Wolf power</button><button id="quit">Menu</button>
+</div>
+<p>Keyboard: A and D move, J attack, K heavy, S block, L dodge, I wolf power.</p>
+</section>
+<script>
+// Each story: title, hero, what is at stake, win text, loss text, stages [enemy, type]
+const STORIES=[
+["Save my Luna","Kael","A rival Alpha has taken your mate to start a war.","Your Luna is free.","Your Luna remains a prisoner.",[["Forest patrol",0],["Prison guard",1],["Rival Alpha",3]]],
+["Blood of my sister","Selene","Your sister faces execution for a betrayal she did not commit.","The traitor is exposed and your sister lives.","The sentence is carried out at dawn.",[["Gate guard",1],["Hired blade",0],["The true traitor",3]]],
+["The Alpha's debt","Dara","Your father vanished owing a ruthless Alpha. Now you owe.","The debt is paid. You walk free.","You belong to the arena now.",[["Arena brawler",0],["Champion",1],["The creditor",3]]],
+["The Omega who became Alpha","Ayla","The new Alpha has ordered your death.","The pack kneels to you.","The Omega is forgotten.",[["Hunter",0],["Trial warden",1],["The Alpha",3]]],
+["The fallen pack","Mara","Invaders hold your land and your people are scattered.","Your pack comes home.","Your territory stays occupied.",[["Raider",0],["Rogue beast",2],["Invading Alpha",3]]],
+["Blood for blood","Vera","Your best friend murdered your father for his land.","Your father is avenged.","The betrayer keeps everything.",[["Mercenary",0],["Bodyguard",1],["Your old friend",3]]]
+];
+STORIES[1][5].push(["Dawn hunters",0]);
+STORIES.push(
+["Survival Arena","Ayla","Endless waves. How long can you last?","","The arena claims you.",[]],
+["Alpha Tournament","Mara","Five champions, each stronger than the last.","You are champion.","You are out of the tournament.",[1,2,3,4,5]],
+["Pack Wars","Selene","Lead your recruits and seize rival land.","The land is yours.","Your pack retreats.",[1,2]]);
+// Story scenes for missions in stories 2 to 6
+const SAY=[0,
+[['Elder: She dies at dawn.','Selene: Then dawn will not come for you.'],['Sister: The blade they found was never mine.','Selene: I know. Who gave it to you?'],['Traitor: She saw too much.','Selene: Now everyone will hear it.'],['Sister: They are coming for us.','Selene: Walk behind me.']],
+[['Dara: How much did my father owe?','Guard: More than your life.'],['Champion: Your father begged here.','Dara: I will not.'],['Creditor: He sold you to me.','Dara: Then I will buy myself back.']],
+[['Hunter: Run, little Omega.','Ayla: I am done running.'],['Warden: No Omega has passed this trial.','Ayla: Watch me.'],['Alpha: Kneel.','Ayla: You first.']],
+[['Mara: They burned our homes.','Scout: Some of us still live.'],['Mara: That beast guards our people.','Scout: Then free them.'],['Invader: This land is mine.','Mara: My mother is buried here.']],
+[['Vera: Who paid you?','Mercenary: Your best friend.'],['Guard: He warned us about you.','Vera: Not enough.'],['Friend: Your father never saw it coming.','Vera: You will.']]];
+const persist=()=>{try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}};
+const rank=()=>['Omega','Warrior','Beta','Alpha'][Math.min(3,Math.floor(save.done.filter(i=>i<6).length/2))];
+function shop(m){
+  save.pack=save.pack||0;save.land=save.land||0;
+  const p=document.createElement('p');p.textContent=`Rank: ${rank()}. Pack: ${save.pack}. Territories: ${save.done.filter(i=>i<6).length+save.land}. Best survival: ${save.best||0} waves.`;m.appendChild(p);
+  for(const[label,cost,owned,buy]of[['Recruit a warrior',150,save.pack>=3,()=>save.pack++],['Silver blade, more damage',200,save.blade,()=>save.blade=1],['Leather armour, less harm',200,save.armour,()=>save.armour=1]]){
+    const b=document.createElement('button');b.textContent=label+(owned?' (done)':` (${cost} coins)`);
+    b.onclick=()=>{if(!owned&&save.coins>=cost){save.coins-=cost;buy();persist();menu()}};m.appendChild(b)}
+}
+let allies=[],pits=[],fx=0;
+// health, speed, damage, size (the last one is the archer)
+const TYPES=[[60,2,8,1],[100,1.3,12,1.1],[130,1.2,18,1.3],[190,1.8,15,1.2],[50,1.6,9,1]];
+const $=id=>document.getElementById(id),x2=$('c').getContext('2d'),keys={};
+let save={coins:0,done:[]},S,stage,hero,foe,state,raf,last=0;
+try{save=JSON.parse(localStorage.getItem('wolfbound'))||save}catch(e){}
+
+function menu(){
+  cancelAnimationFrame(raf);$('game').hidden=true;$('art').hidden=false;const m=$('menu');m.hidden=false;
+  m.innerHTML=`<h1>WOLFBOUND</h1><p style="text-align:center">Battle for the pack. Coins: ${save.coins}. Earn coins to grow your pack.</p>`;
+  STORIES.forEach((s,i)=>{const b=document.createElement('button');
+    b.innerHTML=`<b>${s[0]}</b>${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small>`;
+    b.onclick=()=>{S=i;stage=(save.at||{})[i]||0;m.hidden=true;$('art').hidden=true;$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)};
+    m.appendChild(b)});
+  shop(m);
+}
+function fighter(p,color,scale,attacking,wolf){
+  x2.save();x2.translate(p.x,300);x2.scale(p.f*scale,scale);
+  x2.strokeStyle=color;x2.fillStyle=color;x2.lineCap='round';x2.lineWidth=13;
+  x2.beginPath();x2.moveTo(-18,0);x2.lineTo(0,-45);x2.lineTo(18,0);x2.stroke();
+  x2.lineWidth=28;x2.beginPath();x2.moveTo(0,-48);x2.lineTo(5,-90);x2.stroke();
+  x2.lineWidth=10;x2.beginPath();x2.moveTo(5,-85);
+  attacking?x2.lineTo(58,-82):(x2.lineTo(28,-62),x2.lineTo(34,-92));x2.stroke();
+  x2.fillStyle='#c99a78';x2.beginPath();x2.arc(8,-116,16,0,7);x2.fill();
+  x2.fillStyle=wolf?color:'#1b1310';x2.beginPath();x2.arc(5,-122,16,3,6.6);x2.fill();
+  if(wolf){x2.beginPath();x2.moveTo(-10,-128);x2.lineTo(-6,-150);x2.lineTo(6,-135);x2.lineTo(18,-150);x2.lineTo(20,-128);x2.fill()}
+  x2.restore();
+}
+function text(t,y,size){x2.font=size+'px Georgia';x2.textAlign='center';x2.fillStyle='#e8e4cf';x2.fillText(t,320,y,610)}
+function bar(x,y,v,c){x2.fillStyle='#0008';x2.fillRect(x,y,250,12);x2.fillStyle=c;x2.fillRect(x,y,250*Math.max(0,v),12)}
+// Save my Luna: five missions. Foes are [type, position, name].
+const LUNA=[
+{t:'The hunt',bg:0,say:['Kael: Her scent leads into the forest.','Walk right. Defeat every scout on the way.'],foes:[[0,600,'Scout'],[0,1100,'Scout'],[0,1500,'Tracker']]},
+{t:'Enemy territory',bg:1,say:['Guard: No one passes the gate.','Kael: Then I will go through you.'],foes:[[1,700,'Gate guard'],[0,760,'Guard'],[0,1300,'Guard'],[1,1420,'Captain']]},
+{t:'The prison',bg:2,say:['Luna: Kael? You should not have come. It is a trap.','Kael: I am not leaving without you.'],foes:[[0,650,'Jailer'],[2,1400,'Prison commander']],cage:1650},
+{t:'The rival Alpha',bg:3,say:['Alpha: Her blood will start my war.','Kael: It will end with you.'],foes:[[3,1200,'Rival Alpha']]},
+{t:'Homecoming',bg:0,say:['Luna: Their hunters are following us.','Kael: Stay close. We are going home.'],foes:[[0,500,'Hunter'],[0,900,'Hunter'],[2,1300,'Rogue beast']],escort:1}
+];
+let cam=0,foes=[],line=0,M,luna;
+const count=()=>S<6?PLAN[S].length:S===6?1e9:S===8?1:5;
+// Each mission: title and goal. h hunt, c clues, v survive, r free a captive, e escort, m captain, B final boss
+const PLAN=[
+"The hunt h|Her scent c|Enemy territory h|Hold the pass v|The prison r|The traitor's captain m|The rival Alpha B|Homecoming e",
+"Execution grounds h|The planted blade c|Free your sister r|Flight to the woods e|Night ambush v|The witness e|Traitor's captain m|The true traitor B",
+"First blood h|Arena waves v|Your father's marks c|The champion m|Free the debtors r|Lead them out e|Burn the ledger c|The creditor B",
+"Break the cell h|Rogue lands v|Signs of the old Alpha c|First trial m|Save the outcasts r|Bring them home e|Siege night v|The throne B",
+"Ashes h|Find the banners c|Free the elders r|Road to safety e|Retake the river h|Defend the village v|The rogue beast m|The invading Alpha B",
+"The hired blades h|Scene of the crime c|The hidden witness r|Protect the witness e|Ambush v|Old territory h|His bodyguard m|Your old friend B"
+].map(s=>s.split('|').map(x=>[x.slice(0,-2),x.slice(-1)]));
+const GOAL={h:'Defeat them all and reach the far right.',c:'Find all three glowing clues.',v:'Stay alive for 30 seconds.',r:'Clear the guards, then hold Block beside the cage.',e:'Escort them right. Hold Block beside them to shield them.',m:'Defeat the captain.',B:'End this.'};
+const LANDS=['River Crossing','Pine Ridge','Old Village','Frost Peak','Blood Moon Keep'];
+let shots=[],clues=[],timer=0,combo=0,comboT=0,tick=0;
+function mission(){
+  if(S>5){const k=stage,name=S===6?'Wave '+(k+1):S===7?'Champion '+(k+1):'Raid on '+LANDS[(save.land||0)%5];
+    const n=S===8?3+((save.land||0)%5):Math.min(5,2+k);
+    const list=S===7?[[[0,1,2,1,3][k],600,name]]:Array.from({length:n},(_,i)=>[[0,1,4,2][(i+k)%4],600+i*(S===8?180:220),'Enemy']);
+    return{t:name,bg:S===8?(save.land||0)%5+1:k%6,say:[STORIES[S][2]],foes:list,arena:1}}
+  const[t,g]=PLAN[S][stage],hard=Math.floor(stage/3);
+  const say=[STORIES[S][1]+': '+GOAL[g]];
+  const story=g==='B'?2:stage===0?0:stage===2?1:-1;
+  if(story>=0){const own=S?SAY[S][story]:[['Kael: Her scent leads into the forest.'],['Luna: Kael? It is a trap.','Kael: I am not leaving without you.'],['Alpha: Her blood will start my war.','Kael: It will end with you.']][story];say.unshift(...own)}
+  const F=(a)=>a.map(([ty,x])=>[ty,x,['Scout','Guard','Beast','The enemy','Archer'][ty]]);
+  const foes=F(g==='B'?[[3,1200]]:g==='m'?[[1,700],[2,1300]]:g==='v'?[[0,600],[0,800]]:g==='c'?[[0,800],[4,1400]]:hard?[[0,550],[1,900],[4,1250],[2,1550]]:[[0,600],[1,1000],[4,1500]]);
+  return{t,g,bg:[0,1,2,5,4,3][g==='B'?5:(S+stage)%5],say,foes,cage:g==='r'?1550:0,escort:g==='e'};
+}
+function setup(){
+  M=mission();line=0;cam=0;
+  hero={x:100,hp:100,f:1,cd:0,hit:0,heavy:0,rage:0,morph:0,wolf:0,dodge:0,inv:0,block:false};
+  foes=M.foes.map(([t,x,name])=>{const T=TYPES[t];return{x,name,type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0}});
+  luna=M.escort?{x:50,f:1,hit:0}:M.cage?{x:M.cage,f:-1,hit:0,caged:1}:null;
+  allies=Array.from({length:save.pack||0},(_,i)=>({x:40+i*25,f:1,hit:0,cd:i*20}));
+  pits=M.arena||M.foes[0][0]===3?[]:[400,950];fx=0;
+  if(S>5){foes.forEach(e=>{e.hp=e.max=e.max*(1+stage*.12)})}
+  shots=[];clues=M.g==='c'?[450,1050,1700]:[];timer=M.g==='v'?1800:0;tick=0;combo=0;
+  if(luna&&!M.arena){luna.hp=100}
+  state='intro';for(const k in keys)keys[k]=false;
+}
+function press(k){
+  if(state!=='fight'){if(k==='j'){
+    if(state==='intro'){if(++line>=M.say.length)state='fight'}
+    else if(state==='won'){stage++;setup()}
+    else if(state==='lost')setup();
+    else menu()}
+    return}
+  if(k==='j'&&!hero.cd){combo=comboT?combo%3+1:1;comboT=45;strike(combo===3?24:12,combo===3?32:18,combo===3?95:80)}
+  if(k==='k'&&!hero.cd){hero.cd=55;hero.heavy=16} // slow wind-up, then lands
+  if(k==='l'&&!hero.dodge){hero.dodge=45;hero.inv=20}
+  if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
+}
+function strike(d,cd,reach){
+  if(cd)hero.cd=cd;hero.hit=12;
+  for(const e of foes){const gap=(e.x-hero.x)*hero.f;
+    if(e.hp<=0||gap<-20||gap>reach)continue;
+    let dmg=(d+(save.blade?8:0)+save.done.length*2)*(hero.wolf?1.8:1);
+    if(e.type===1&&d<20)dmg/=2;
+    e.hp-=dmg;e.flash=8;e.x+=hero.f*(d>20?45:10);if(d>20)e.wind=0;
+    hero.rage=Math.min(100,hero.rage+d);tone(d>20?70:130,.15,'square',.2);
+    if(e.hp<=0)save.coins+=e.type===3?100:20;
+  }
+}
+function store(){try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}}
+function update(){
+  if(state!=='fight')return;
+  for(const k of['cd','hit','dodge','inv'])if(hero[k])hero[k]--;
+  if(hero.wolf){hero.wolf--;hero.morph=Math.min(1,hero.morph+1/90);if(hero.morph<1)return}
+  else hero.morph=Math.max(0,hero.morph-1/45);
+  hero.block=!!keys.s;
+  if(hero.dodge>25)hero.x-=hero.f*7;
+  else if(!hero.block){const v=hero.wolf?6:4;if(keys.a){hero.x-=v;hero.f=-1}if(keys.d){hero.x+=v;hero.f=1}}
+  hero.x=Math.max(30,Math.min(1780,hero.x));
+  if(fx)fx--;
+  if((keys.a||keys.d)&&!hero.block)hero.step=(hero.step||0)+.25;else hero.step=0;
+  if(!hero.inv&&pits.some(p=>Math.abs(hero.x-p)<30)){hero.hp-=10;hero.inv=40;tone(200,.3,'sawtooth',.2)}
+  for(const a of allies){if(a.hit)a.hit--;if(a.cd)a.cd--;
+    const e=foes.find(e=>e.hp>0&&Math.abs(e.x-hero.x)<420),to=e?e.x-60:hero.x-90;
+    a.x+=Math.max(-3,Math.min(3,to-a.x));a.f=1;
+    if(e&&!a.cd&&Math.abs(e.x-a.x)<90){a.cd=60;a.hit=12;e.hp-=8;e.flash=8}}
+  if(hero.heavy&&!--hero.heavy)strike(32,0,95);
+  let slot=0;tick++;if(comboT)comboT--;
+  const shield=()=>keys.s&&Math.abs(hero.x-luna.x)<75;
+  for(const e of foes){if(e.hp<=0)continue;
+    if(e.flash)e.flash--;
+    const prey=luna&&!luna.caged&&M.escort&&Math.abs(luna.x-e.x)<Math.abs(hero.x-e.x)?luna:hero;
+    const gap=prey.x-e.x,dist=Math.abs(gap),angry=e.hp<e.max/2&&e.type===3,bow=e.type===4;
+    if(dist>430)continue;
+    e.f=gap<0?-1:1;const stop=bow?260:60+slot++*22;
+    if(e.wind){if(!--e.wind){
+      if(bow)shots.push({x:e.x,v:e.f*7});
+      else{if(e.type===0)e.x+=e.f*35;
+        if(Math.abs(prey.x-e.x)<95){if(prey===hero)hurt(e.dmg);else if(!shield())luna.hp-=e.dmg*.6}}
+      e.cd=angry?30:bow?110:75}}
+    else{if(dist>stop)e.x+=e.f*e.sp*(angry?1.6:1);else if(bow&&dist<150)e.x=Math.max(30,Math.min(1780,e.x-e.f));
+      if(e.cd)e.cd--;else if(dist<(bow?300:90))e.wind=angry?22:36}
+  }
+  for(const s of shots){s.x+=s.v;if(Math.abs(s.x-hero.x)<20&&!hero.inv){hurt(9);s.x=-99}}
+  shots=shots.filter(s=>s.x>0&&s.x<1850);
+  clues=clues.filter(c=>{if(Math.abs(c-hero.x)>30)return true;tone(880,.4,'sine',.2);return false});
+  if(timer){timer--;if(timer%420===0&&timer)for(const d of[-380,380])foes.push({x:Math.max(30,Math.min(1780,hero.x+d)),name:'Raider',type:0,hp:60,max:60,sp:2,dmg:8,size:1,f:1,cd:40,wind:0,flash:0})}
+  const clear=foes.every(e=>e.hp<=0);
+  if(luna){
+    if(luna.caged){if(keys.s&&Math.abs(hero.x-luna.x)<80&&!foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<250)){if(++luna.free>90||!luna.free){luna.caged=0;fx=60;howl()}}else luna.free=0}
+    else{const to=hero.x-hero.f*55;luna.x+=Math.max(-3,Math.min(3,to-luna.x));luna.f=hero.f;
+      if(M.escort&&pits.some(p=>Math.abs(luna.x-p)<20)&&!shield()&&tick%30===0)luna.hp-=4}}
+  if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';if(S===8&&save.pack){save.pack--;persist()}return}
+  const end=hero.x>1750;
+  const done=M.arena||M.g==='m'||M.g==='B'?clear:M.g==='v'?!timer:M.g==='c'?!clues.length&&clear:M.g==='r'?!luna.caged&&clear&&end:clear&&end;
+  if(done){
+    save.at=save.at||{};save.coins+=40+(save.land||0)*20;
+    if(S===6)save.best=Math.max(save.best||0,stage+1);
+    if(S===8)save.land=(save.land||0)+1;
+    if(stage+1<count()){state='won';if(S<6)save.at[S]=stage+1}
+    else{state='end';if(S<6)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
+    persist();
+  }
+}
+function hurt(d){if(hero.inv)return;hero.hp-=(hero.block?d*.2:d)*(save.armour?.7:1);hero.inv=20}
+function scenery(bg){
+  x2.fillStyle=['#1d2a52','#35203f','#1a1a22','#4a1f2a','#5b7391','#6b3d2e'][bg];x2.fillRect(0,0,640,360);
+  if(bg!==2){x2.fillStyle='#e8e4cf';x2.beginPath();x2.arc(480,90,40,0,7);x2.fill()}
+  for(const[depth,c]of[[.3,'#14213a'],[.7,'#0d1a1b']]){x2.fillStyle=c;
+    for(let i=0;i<22;i++){const x=i*110-cam*depth,h=(depth<.5?90:140)+i*37%60;
+      if(bg===0||bg===4){x2.beginPath();x2.moveTo(x-45,300);x2.lineTo(x,300-h);x2.lineTo(x+45,300);x2.fill()}
+      else if(bg===2){if(depth>.5){x2.fillStyle='#41414f';for(let j=0;j<5;j++)x2.fillRect(x+j*13,100,4,200);x2.fillStyle='#ff9a3c';x2.beginPath();x2.arc(x+90,150,7,0,7);x2.fill()}}
+      else if(bg===5){x2.fillRect(x,230,75,70);x2.beginPath();x2.moveTo(x-12,232);x2.lineTo(x+37,300-h);x2.lineTo(x+87,232);x2.fill();x2.fillStyle='#ffb457';x2.fillRect(x+25,255,16,18);x2.fillStyle=c}
+      else{x2.fillRect(x,300-h,80,h);for(let j=0;j<3;j++)x2.fillRect(x+j*30,288-h,20,14)}}}
+  x2.fillStyle=bg===4?'#c9d6e4':'#0b1413';x2.fillRect(0,300,640,60);
+  if(bg===4||bg===3){x2.fillStyle=bg===4?'#fff':'#ff8a50';for(let i=0;i<50;i++)x2.fillRect((i*97+tick)%640,(i*53+tick*(bg===4?1.5:-1)+9000)%300,3,3)}
+  x2.fillStyle='#24302f';for(let i=0;i<30;i++)x2.fillRect(i*80-cam%80,320+i%3*10,30,3);
+}
+function draw(){
+  cam+=(Math.max(0,Math.min(1160,hero.x-260))-cam)*.15;
+  scenery(M.bg);
+  x2.save();x2.translate(-cam,0);
+  for(const p of pits){x2.fillStyle='#c9c9d4';for(let i=-30;i<30;i+=12){x2.beginPath();x2.moveTo(p+i,300);x2.lineTo(p+i+6,275);x2.lineTo(p+i+12,300);x2.fill()}}
+  for(const a of allies)person(x2,a,0,false);
+  if(fx){x2.strokeStyle=`rgba(255,215,90,${fx/90})`;x2.lineWidth=5;for(let i=0;i<3;i++){x2.beginPath();x2.arc(hero.x,220,(90-fx+i*25)%110+10,0,7);x2.stroke()}
+    for(let i=0;i<14;i++){const r=(90-fx)*2+i*7%30;x2.fillStyle='#ffd34d';x2.fillRect(hero.x+Math.cos(i)*r,220+Math.sin(i)*r,5,5)}}
+  for(const c of clues){x2.fillStyle=`rgba(255,220,100,${.6+Math.sin(tick/10)*.3})`;x2.beginPath();x2.arc(c,280,11,0,7);x2.fill()}
+  x2.fillStyle='#eee';for(const s of shots)x2.fillRect(s.x-14,215,28,3);
+  if(luna){person(x2,luna,0,true);
+    if(M.escort){x2.fillStyle='#8fd67a';x2.fillRect(luna.x-30,130,60*Math.max(0,luna.hp)/100,6)}
+    if(luna.free){x2.fillStyle='#ffd34d';x2.fillRect(luna.x-40,115,luna.free*80/90,8)}
+    if(luna.caged){x2.fillStyle='#8a8a99';for(let i=-40;i<=40;i+=16)x2.fillRect(luna.x+i,140,4,160)}}
+  for(const e of foes){if(e.hp<=0)continue;
+    x2.save();if(e.wind>8){x2.translate(e.x,300);x2.rotate(-e.f*.15);x2.translate(-e.x,-300)}else if(e.wind){x2.translate(e.f*18,0)}
+    fighter(e,e.flash?'#fff':'#a3293a',e.size,e.wind>0&&e.wind<8,e.type===2||e.type===3);
+    if(e.type===4){x2.strokeStyle='#d9b44a';x2.lineWidth=4;x2.beginPath();x2.arc(e.x+e.f*25,215,32,e.f>0?-1.3:1.84,e.f>0?1.3:4.44);x2.stroke()}x2.restore();
+    x2.fillStyle='#d0445a';x2.fillRect(e.x-30,290-155*e.size,60*e.hp/e.max,6);
+    if(e.wind){x2.fillStyle='#ffd34d';x2.font='bold 36px Georgia';x2.textAlign='center';x2.fillText('!',e.x,280-160*e.size)}}
+  x2.save();
+  if(hero.dodge>25){x2.translate(hero.x,245);x2.rotate(-hero.f*(45-hero.dodge)/20*6.28);x2.translate(-hero.x,-245)}
+  if(hero.heavy){x2.strokeStyle='#ffd34d';x2.lineWidth=3;x2.beginPath();x2.arc(hero.x,220,20+hero.heavy*3,0,7);x2.stroke()}
+  person(x2,hero,hero.morph,S>0);
+  if(save.blade&&hero.morph<.5){x2.strokeStyle='#e8f0ff';x2.lineWidth=4;x2.beginPath();x2.moveTo(hero.x+hero.f*32,204);x2.lineTo(hero.x+hero.f*(hero.hit?100:55),hero.hit?204:145);x2.stroke()}
+  x2.restore();
+  if(hero.block){x2.strokeStyle='#e8e4cf';x2.lineWidth=4;x2.beginPath();x2.arc(hero.x,230,65,0,7);x2.stroke()}
+  x2.restore();
+  bar(15,15,hero.hp/100,'#4fb3a7');bar(15,32,hero.rage/100,'#d9b44a');
+  x2.font='15px Georgia';x2.fillStyle='#e8e4cf';x2.textAlign='right';x2.fillText(`${stage+1}/${count()} ${M.t}`,625,25);
+  if(state==='fight'){
+    text(M.arena?'Defeat every enemy':GOAL[M.g]+(timer?' '+Math.ceil(timer/60)+'s':''),80,16);
+    return}
+  x2.fillStyle='#000c';x2.fillRect(0,80,640,200);
+  if(state==='intro'){const who=M.say[line].split(':')[0],mine=who===STORIES[S][1];
+    x2.fillStyle='#000';x2.fillRect(0,0,640,360);
+    x2.save();x2.translate(mine?110:530,480);x2.scale(2.2,2.2);x2.translate(0,-300);person(x2,{x:0,f:mine?1:-1,hit:0},0,mine?S>0:/Luna|Sister/.test(who));x2.restore();
+    x2.fillStyle='#000b';x2.fillRect(0,270,640,90);text(M.t,40,26);text(M.say[line],305,18)}
+  else{text({won:'Mission complete',lost:'You have fallen',end:'Story complete'}[state],130,32);
+    text(state==='lost'?'Attack: retry. Menu: choose a story.':state==='end'?STORIES[S][3]:'Your progress is saved.',185,19)}
+  text('Press Attack to continue',state==='intro'?345:255,15);
+}
+function loop(t){raf=requestAnimationFrame(loop);if(t-last<15)return;last=t;update();draw()}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if($('game').hidden)return;keys[k]=true;if(!e.repeat)press(k)});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k;
+  b.onpointerdown=e=>{e.preventDefault();keys[k]=true;press(k)};
+  b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[k]=false});
+// Draws the hero. m goes from 0 (human) to 1 (werewolf), so the change is gradual.
+const pics={};for(const n of['woman','wolf','cover']){const i=new Image();i.onload=()=>{pics[n]=i;if(n==='cover')cover()};i.src=n+(n==='cover'?'.jpg':'.png')}
+function shape(g,c,pts){g.fillStyle=c;g.beginPath();g.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=4)g.quadraticCurveTo(pts[i],pts[i+1],pts[i+2],pts[i+3]);g.fill()}
+function limb(g,c,w,p){g.strokeStyle=c;g.lineCap=g.lineJoin='round';for(let i=0;i<p.length-2;i+=2){g.lineWidth=w-i*2;g.beginPath();g.moveTo(p[i],p[i+1]);g.lineTo(p[i+2],p[i+3]);g.stroke()}}
+function mix(a,b,m){const n=i=>Math.round(parseInt(a.substr(i,2),16)*(1-m)+parseInt(b.substr(i,2),16)*m);return`rgb(${n(1)},${n(3)},${n(5)})`}
+function person(g,p,m,woman){
+  g.save();g.translate(p.x,300);g.scale(p.f,1);
+  const pic=pics[m>.5?'wolf':'woman'];
+  if(pic&&woman){const h=m>.5?190:160;g.drawImage(pic,-pic.width*h/pic.height/2,-h,pic.width*h/pic.height,h);g.restore();return}
+  if(m>0&&m<1)g.translate(Math.sin(m*90)*4,0); // body shakes while changing
+  g.fillStyle='#0006';g.beginPath();g.ellipse(0,1,38,7,0,0,7);g.fill();
+  const howling=m>.1&&m<.9;
+  g.scale(1+m*.3,(1+m*.25)*(howling?.9+Math.sin(m*9)*.06:1));g.shadowColor=m?'#ffc933':'#9fb8ff';g.shadowBlur=howling?30:8;
+  const skin=mix('#b97f62','#4a4650',m),cloth=mix('#284b55','#3a3640',m),hair=mix('#24140f','#6b6673',m),lean=m*16,w=woman?0:5,swing=p.hit;
+  if(m>.4)limb(g,hair,14,[-12,-62,-38,-55,-52,-28]); // tail
+  if(woman)shape(g,hair,[-4+lean,-135,-30+lean,-125,-22+lean,-70,-4+lean,-85,8+lean,-120]);
+  limb(g,cloth,17,[-7,-65,-14-m*10+Math.sin(p.step||0)*14,-34,-18+Math.sin(p.step||0)*22,0]);limb(g,cloth,17,[7,-65,18+m*6-Math.sin(p.step||0)*14,-34,16-Math.sin(p.step||0)*22,0]);
+  limb(g,skin,10+m*6,swing?[lean-6,-100,lean+10,-85,lean+28,-92]:[lean-6,-100,lean-16,-78,lean-4+m*8,-62+m*14]);
+  shape(g,cloth,[-13-w,-66,-2,-80,-9+lean/2-w,-84,-22+lean-w-m*10,-100,-9+lean,-108,lean+4,-112,13+lean+w,-106,22+lean+m*8,-94,9+lean/2+w,-84,6+w,-76,14,-66,0,-58,-13-w,-66]);
+  const arm=swing?[lean+8,-100,lean+32,-96,lean+58+m*8,-96]:[lean+8,-100,lean+22,-78,lean+32,-96+m*30];
+  limb(g,skin,10+m*6,arm);
+  if(m>.5)for(let i=-4;i<=4;i+=4)limb(g,'#eee8d5',2,[arm[4],arm[5]+i,arm[4]+13,arm[5]+i+5]);
+  g.shadowBlur=0;limb(g,'#c49a4a',5,[-11,-69,12,-69]);limb(g,skin,9+m*7,[lean+3,-108,lean+5,-118]);
+  if(howling){g.translate(lean+5,-118);g.rotate(-.6);g.translate(-lean-5,118)}
+  const x=lean+6,y=-127;
+  shape(g,skin,[x-11,y,x-10,y-15,x+3,y-13,x+12,y-10,x+11+m*22,y+m*2,x+13+m*18,y+5,x+8+m*8,y+10,x+2,y+16,x-7,y+8,x-12,y+4,x-11,y]);
+  shape(g,hair,[x-13,y+5,x-18,y-20,x+2,y-17,x+12,y-15,x+10,y-6,x-4,y-10,x-13,y+5]);
+  if(m>.2){const e=m*18;shape(g,hair,[x-11,y-9,x-12,y-12-e,x-5,y-10-e,x,y-12,x,y-11,x-6,y-9,x-11,y-9])}
+  limb(g,mix('#6a4535','#a9a3b5',m),2,[x-8,y-12,x+4,y-15]);
+  g.fillStyle=m>.5?'#ffc933':'#1a0e0a';g.beginPath();g.arc(x+6,y-2,1.8+m,0,7);g.fill();
+  if(m>.6)limb(g,'#fff',2,[x+16,y+6,x+18,y+11]);
+  g.restore();
+}
+function cover(){
+  const g=$('art').getContext('2d');
+  if(pics.cover){g.drawImage(pics.cover,0,0,640,360);return}
+  const sky=g.createLinearGradient(0,0,0,360);sky.addColorStop(0,'#070b1f');sky.addColorStop(1,'#5a2a45');g.fillStyle=sky;g.fillRect(0,0,640,360);
+  g.shadowColor='#fff3c0';g.shadowBlur=50;g.fillStyle='#f4edd0';g.beginPath();g.arc(430,120,85,0,7);g.fill();g.shadowBlur=0;
+  shape(g,'#1b1c38',[0,360,0,230,90,150,170,240,260,170,360,260,520,180,640,230,640,300,640,360,0,360]);
+  g.fillStyle='#11122a';for(const[x,y]of[[80,190],[110,160],[145,200]]){g.fillRect(x,y,28,110);g.beginPath();g.moveTo(x-6,y);g.lineTo(x+14,y-35);g.lineTo(x+34,y);g.fill()}
+  shape(g,'#04050c',[300,360,330,270,390,250,385,215,410,180,425,150,428,120,462,75,468,82,452,110,458,112,472,98,470,128,478,170,458,205,462,240,500,270,520,360,300,360]);
+  shape(g,'#04050c',[395,250,330,260,310,215,345,240,395,225,400,240,395,250]);
+  for(let x=0;x<660;x+=34){g.beginPath();g.moveTo(x-22,360);g.lineTo(x,285+x*13%45);g.lineTo(x+22,360);g.fill()}
+  g.textAlign='center';g.font='bold 62px Georgia';g.fillStyle='#f4edd0';g.shadowColor='#000';g.shadowBlur=12;g.fillText('WOLFBOUND',320,62);g.shadowBlur=0;
+}
+// All sound is made by the code, so no sound files are needed.
+let ac,out,muted=false;
+function audio(){
+  if(ac){ac.resume();return}
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  ac=new A();out=ac.createGain();out.gain.value=muted?0:1;out.connect(ac.destination);
+  const b=ac.createBuffer(1,ac.sampleRate*4,ac.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const n=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),l=ac.createOscillator(),lg=ac.createGain();
+  n.buffer=b;n.loop=true;f.type='bandpass';f.frequency.value=400;g.gain.value=.08;l.frequency.value=.12;lg.gain.value=220;
+  l.connect(lg).connect(f.frequency);n.connect(f).connect(g).connect(out);n.start();l.start();
+  setInterval(()=>{if(!$('game').hidden){tone(55,.3,'sine',.35);setTimeout(()=>tone(48,.3,'sine',.25),250)}},1400);
+  setInterval(()=>{if(Math.random()<.5)howl()},11000);
+  const tune=[220,262,330,294,262,247,220,165];let beat=0;
+  setInterval(()=>{const f=tune[beat++%8];tone(f,1.1,'triangle',.08);if(beat%2)tone(f/2,1.8,'sine',.12)},700);
+}
+function tone(freq,len,type,vol){
+  if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g).connect(out);o.start(t);o.stop(t+len);
+}
+function howl(){
+  if(!ac)return;const t=ac.currentTime;
+  for(const k of[1,1.01,2]){const o=ac.createOscillator(),g=ac.createGain();
+    o.type=k===2?'sine':'triangle';o.frequency.setValueAtTime(260*k,t);o.frequency.exponentialRampToValueAtTime(620*k,t+.6);o.frequency.setValueAtTime(600*k,t+1.6);o.frequency.exponentialRampToValueAtTime(320*k,t+2.6);
+    g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(k===2?.03:.09,t+.5);g.gain.exponentialRampToValueAtTime(.001,t+2.7);
+    o.connect(g).connect(out);o.start(t);o.stop(t+2.8)}
+}
+addEventListener('pointerdown',audio);
+$('snd').onclick=()=>{muted=!muted;audio();if(out)out.gain.value=muted?0:1;$('snd').textContent='Sound: '+(muted?'off':'on')};
+$('quit').onclick=menu;
+menu();cover();
+</script>
+</body>
+</html>
