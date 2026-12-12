@@ -36,14 +36,13 @@ canvas{width:100%;display:block;border-radius:6px;background:#000}
 <script>
 // Each story: title, hero, what is at stake, win text, loss text, stages [enemy, type]
 const STORIES=[
-["Save my Luna","Kael","A rival Alpha has taken your mate to start a war.","Your Luna is free.","Your Luna remains a prisoner.",[["Forest patrol",0],["Prison guard",1],["Rival Alpha",3]]],
-["Blood of my sister","Selene","Your sister faces execution for a betrayal she did not commit.","The traitor is exposed and your sister lives.","The sentence is carried out at dawn.",[["Gate guard",1],["Hired blade",0],["The true traitor",3]]],
-["The Alpha's debt","Dara","Your father vanished owing a ruthless Alpha. Now you owe.","The debt is paid. You walk free.","You belong to the arena now.",[["Arena brawler",0],["Champion",1],["The creditor",3]]],
-["The Omega who became Alpha","Ayla","The new Alpha has ordered your death.","The pack kneels to you.","The Omega is forgotten.",[["Hunter",0],["Trial warden",1],["The Alpha",3]]],
-["The fallen pack","Mara","Invaders hold your land and your people are scattered.","Your pack comes home.","Your territory stays occupied.",[["Raider",0],["Rogue beast",2],["Invading Alpha",3]]],
-["Blood for blood","Vera","Your best friend murdered your father for his land.","Your father is avenged.","The betrayer keeps everything.",[["Mercenary",0],["Bodyguard",1],["Your old friend",3]]]
+["Save my Luna","Kael","A rival Alpha has taken your mate to start a war.","Your Luna is free.","Your Luna remains a prisoner.",[]],
+["Blood of my sister","Selene","Your sister faces execution for a betrayal she did not commit.","The traitor is exposed and your sister lives.","The sentence is carried out at dawn.",[]],
+["The Alpha's debt","Dara","Your father vanished owing a ruthless Alpha. Now you owe.","The debt is paid. You walk free.","You belong to the arena now.",[]],
+["The Omega who became Alpha","Ayla","The new Alpha has ordered your death.","The pack kneels to you.","The Omega is forgotten.",[]],
+["The fallen pack","Mara","Invaders hold your land and your people are scattered.","Your pack comes home.","Your territory stays occupied.",[]],
+["Blood for blood","Vera","Your best friend murdered your father for his land.","Your father is avenged.","The betrayer keeps everything.",[]]
 ];
-STORIES[1][5].push(["Dawn hunters",0]);
 STORIES.push(
 ["Survival Arena","Ayla","Endless waves. How long can you last?","","The arena claims you.",[]],
 ["Alpha Tournament","Mara","Five champions, each stronger than the last.","You are champion.","You are out of the tournament.",[1,2,3,4,5]],
@@ -69,7 +68,10 @@ let allies=[],pits=[],fx=0;
 const LOOK=[[false,'#1c120d','#2d4a3a'],[true,'#101014','#284b72'],[true,'#8a3b1f','#4d3b28'],[true,'#d8c9a0','#5a3048'],[true,'#3a1d10','#2b5a52'],[true,'#161616','#6a2430'],[true,'#d8c9a0','#5a3048'],[true,'#3a1d10','#2b5a52'],[true,'#101014','#284b72']];
 // [is a woman, hair, clothing, name] for each story's captive
 const CAPTIVE=[[true,'#5a2c14','#8a5a7a','Luna'],[true,'#101014','#7a7a50','Sister'],[false,'#3a2a1a','#6a6a6a','Debtor'],[false,'#777777','#4a5a6a','Outcast'],[false,'#cccccc','#5a4a3a','Elder'],[false,'#2a1a10','#8a6a3a','Witness']];
-const dress=(p,L)=>Object.assign(p,{hair:L[1],cloth:L[2]});
+// speaker: [is a woman, hair, clothing, headgear]
+const CAST={Elder:[false,'#dddddd','#5a4a6a','beard'],Guard:[false,'#1c120d','#5a6068','helmet'],Traitor:[false,'#101014','#3a2a3a','hood'],Champion:[false,'#8a3b1f','#7a5a2a','helmet'],Creditor:[false,'#777777','#5a1a2a','crown'],Hunter:[false,'#5a3a1a','#3a5a2a','hood'],Warden:[false,'#777777','#2a3a5a','helmet'],Alpha:[false,'#101014','#7a1a22','crown'],Scout:[false,'#d8c9a0','#4a5a3a','hood'],Invader:[false,'#8a3b1f','#4a3a2a','crown'],Mercenary:[false,'#1c120d','#4a4a4a','beard'],Friend:[false,'#3a2a1a','#2a4a6a','beard']};
+const portrait=n=>n==='Luna'?CAPTIVE[0]:n==='Sister'?CAPTIVE[1]:CAST[n]||CAST.Guard;
+const dress=(p,L)=>Object.assign(p,{hair:L[1],cloth:L[2],gear:CAPTIVE.includes(L)||LOOK.includes(L)?0:L[3]});
 // health, speed, damage, size (the last one is the archer)
 const TYPES=[[60,2,8,1],[100,1.3,12,1.1],[130,1.2,18,1.3],[190,1.8,15,1.2],[50,1.6,9,1]];
 const $=id=>document.getElementById(id),x2=$('c').getContext('2d'),keys={};
@@ -79,10 +81,10 @@ save=Object.assign({},save);save.done=Array.isArray(save.done)?save.done:[];save
 for(const k of['coins','pack','land','best'])save[k]=Number(save[k])||0;
 
 function menu(){
-  cancelAnimationFrame(raf);$('game').hidden=true;$('art').hidden=false;const m=$('menu');m.hidden=false;
+  persist();cancelAnimationFrame(raf);$('game').hidden=true;$('art').hidden=false;const m=$('menu');m.hidden=false;
   m.innerHTML=`<h1>WOLFBOUND</h1><p style="text-align:center">Battle for the pack. Coins: ${save.coins}. Earn coins to grow your pack.</p>`;
   STORIES.forEach((s,i)=>{const b=document.createElement('button');
-    b.innerHTML=`<b>${s[0]}</b>${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small>`;
+    b.innerHTML=`<b>${s[0]}</b>${i<6?', 8 missions':''}${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small>`;
     b.onclick=()=>{S=i;stage=(save.at||{})[i]||0;m.hidden=true;$('art').hidden=true;$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)};
     m.appendChild(b)});
   shop(m);
@@ -141,7 +143,7 @@ function mission(){
   return{t,g,bg:[0,1,2,5,4,3][g==='B'?5:(S+stage)%5],say,foes,cage:g==='r'?1550:0,escort:g==='e'};
 }
 function setup(){
-  const carry=S===7&&stage>0&&state==='won'?Math.min(100,hero.hp+25):100;
+  const carry=S===7&&stage>0?Math.min(100,(save.hp||75)+25):100;
   M=mission();line=0;cam=0;
   hero={x:100,hp:carry,f:1,cd:0,hit:0,heavy:0,rage:0,morph:0,wolf:0,dodge:0,inv:0,block:false};
   foes=M.foes.map(([t,x,name])=>{const T=TYPES[t];return{x,name,type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0}});
@@ -157,13 +159,13 @@ function press(k){
   if(state!=='fight'){if(k==='j'){
     if(state==='intro'){if(++line>=M.say.length)state='fight'}
     else if(state==='won'){stage++;setup()}
-    else if(state==='lost'){if(S===7)stage=0;setup()}
+    else if(state==='lost'){if(S===7){stage=0;save.at[7]=0;persist()}setup()}
     else menu()}
     return}
   if(k==='j'&&!hero.cd){combo=comboT?combo%3+1:1;comboT=45;hero.kick=combo===3;strike(combo===3?24:12,combo===3?32:18,combo===3?95:80)}
   if(k==='s')hero.guard=12;
   if(k==='k'&&!hero.cd){hero.kick=false;hero.cd=55;hero.heavy=16} // slow wind-up, then lands
-  if(k==='l'&&!hero.dodge){hero.dodge=45;hero.inv=20}
+  if(k==='l'&&!hero.dodge&&!hero.rest){hero.dodge=45;hero.inv=45;hero.rest=90}
   if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
 }
 function strike(d,cd,reach){
@@ -182,7 +184,7 @@ function strike(d,cd,reach){
 function store(){try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}}
 function update(){
   if(state!=='fight')return;
-  for(const k of['cd','hit','dodge','inv','guard'])if(hero[k])hero[k]--;
+  for(const k of['cd','hit','dodge','inv','guard','rest'])if(hero[k])hero[k]--;
   if(hero.wolf){hero.wolf--;hero.morph=Math.min(1,hero.morph+1/90);if(hero.morph<1)return}
   else hero.morph=Math.max(0,hero.morph-1/45);
   hero.block=!!keys.s;
@@ -231,7 +233,7 @@ function update(){
     else{const to=hero.x-hero.f*55;luna.x+=Math.max(-3,Math.min(3,to-luna.x));luna.f=hero.f;
       if(M.escort&&pits.some(p=>Math.abs(luna.x-p)<20)&&!shield()&&tick%30===0)luna.hp-=4}}
   if(deadline&&luna.caged&&!--deadline){state='lost';return}
-  if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';tone(110,1.2,'sawtooth',.2);if(S===8&&save.pack){save.pack--;persist()}return}
+  if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';if(S===7){save.at=save.at||{};save.at[7]=0}persist();tone(110,1.2,'sawtooth',.2);if(S===8&&save.pack){save.pack--;persist()}return}
   const end=hero.x>1750;
   if(M.g==='f'){if(Math.abs(hero.x-1700)<90&&!foes.some(e=>e.hp>0&&Math.abs(e.x-1700)<250))flag++;else flag=Math.max(0,flag-2);
     if(tick%480===0&&foes.filter(e=>e.hp>0).length<4)foes.push({x:1780,name:'Defender',type:1,hp:100,max:100,sp:1.3,dmg:12,size:1.1,f:-1,cd:40,wind:0,flash:0})}
@@ -240,8 +242,8 @@ function update(){
     save.at=save.at||{};save.coins+=40+(save.land||0)*20;
     if(S===6)save.best=Math.max(save.best||0,stage+1);
     if(S===8)save.land=(save.land||0)+1;
-    if(stage+1<count()){state='won';if(S<6)save.at[S]=stage+1}
-    else{state='end';if(S<6)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
+    if(stage+1<count()){state='won';if(S<6||S===7)save.at[S]=stage+1;if(S===7)save.hp=hero.hp}
+    else{state='end';if(S<6||S===7)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
     persist();[392,523,659].forEach((f,i)=>setTimeout(()=>tone(f,.5,'triangle',.15),i*150));
   }
 }
@@ -280,7 +282,7 @@ function draw(){
     const wolf=e.type===2||e.type===3;
     x2.fillStyle='#d0445a88';x2.beginPath();x2.ellipse(e.x,301,44*e.size,9,0,0,7);x2.fill();
     x2.save();x2.globalAlpha=e.flash?.5:1;x2.translate(e.x,300);if(e.down)x2.rotate(-e.f*Math.min(1.3,e.down/15));x2.scale(e.size,e.size);x2.translate(0,-300);
-    person(x2,{x:0,f:e.f,hit:e.wind>0&&e.wind<8,step:e.wind?0:tick/6},wolf?1:0,false);x2.restore();
+    person(x2,{foe:1,x:0,f:e.f,hit:e.wind>0&&e.wind<8,step:e.wind?0:tick/6},wolf?1:0,false);x2.restore();
     if(e.type===4){x2.strokeStyle='#d9b44a';x2.lineWidth=4;x2.beginPath();x2.arc(e.x+e.f*25,215,32,e.f>0?-1.3:1.84,e.f>0?1.3:4.44);x2.stroke()}x2.restore();
     x2.fillStyle='#d0445a';x2.fillRect(e.x-30,300-195*e.size,60*e.hp/e.max,6);
     if(e.wind){x2.fillStyle='#ffd34d';x2.font='bold 36px Georgia';x2.textAlign='center';x2.fillText('!',e.x,290-195*e.size)}}
@@ -294,7 +296,7 @@ function draw(){
   x2.restore();
   bar(15,15,hero.hp/100,'#4fb3a7');bar(15,32,hero.wolf?hero.wolf/600:hero.rage/100,hero.wolf?'#ff7a2f':'#d9b44a');
   x2.fillStyle='#fff';x2.font='11px Georgia';x2.textAlign='left';x2.fillText('Health',19,25);x2.fillText(hero.wolf?'Wolf form':hero.rage>=100?'Wolf power ready':'Wolf energy',19,42);
-  x2.font='15px Georgia';x2.fillStyle='#e8e4cf';x2.textAlign='right';x2.fillText(`${stage+1}/${count()} ${M.t}`,625,25);
+  x2.font='15px Georgia';x2.fillStyle='#e8e4cf';x2.textAlign='right';x2.fillText(S===6?M.t:`${stage+1}/${count()} ${M.t}`,625,25);
   if(state==='fight'){
     text(M.arena?'Defeat every enemy':(M.g==='f'?'Hold the ground beside the banner':GOAL[M.g])+(timer?' '+Math.ceil(timer/60)+'s':''),80,16);
     if(deadline&&luna.caged)text('Execution in '+Math.ceil(deadline/60)+'s',105,18);
@@ -302,10 +304,10 @@ function draw(){
   x2.fillStyle='#000c';x2.fillRect(0,80,640,200);
   if(state==='intro'){const who=M.say[line].split(':')[0],mine=who===STORIES[S][1];
     x2.fillStyle='#000';x2.fillRect(0,0,640,360);
-    x2.save();x2.translate(mine?110:530,480);x2.scale(2.2,2.2);x2.translate(0,-300);person(x2,dress({x:0,f:mine?1:-1,hit:0},mine?LOOK[S]:CAPTIVE[S]||[]),0,mine?LOOK[S][0]:/Luna|Sister/.test(who));x2.restore();
+    x2.save();x2.translate(mine?110:530,480);x2.scale(2.2,2.2);x2.translate(0,-300);person(x2,dress({x:0,f:mine?1:-1,hit:0},mine?LOOK[S]:portrait(who)),0,mine?LOOK[S][0]:/Luna|Sister/.test(who));x2.restore();
     x2.fillStyle='#000b';x2.fillRect(0,270,640,90);text(M.t,40,26);text(M.say[line],305,18)}
   else{text({won:'Mission complete',lost:'You have fallen',end:'Story complete'}[state],130,32);
-    text(state==='lost'?'Attack: retry. Menu: choose a story.':state==='end'?STORIES[S][3]:'Your progress is saved.',185,19)}
+    text(state==='lost'?(S===6?`Best wave: ${save.best||0}. Attack to retry.`:'Attack: retry. Menu: choose a story.'):state==='end'?STORIES[S][3]:'Your progress is saved.',185,19)}
   text('Press Attack to continue',state==='intro'?345:255,15);
 }
 function loop(t){raf=requestAnimationFrame(loop);if(t-last<15)return;last=t;update();draw()}
@@ -315,14 +317,14 @@ document.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k;
   b.onpointerdown=e=>{e.preventDefault();keys[k]=true;press(k)};
   b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[k]=false});
 // Draws the hero. m goes from 0 (human) to 1 (werewolf), so the change is gradual.
-const pics={};for(const n of['woman','wolf','cover']){const i=new Image();i.onload=()=>{pics[n]=i;if(n==='cover')cover()};i.src=n+(n==='cover'?'.jpg':'.png')}
+const pics={};for(const n of['woman','wolf','enemy','enemywolf','cover']){const i=new Image();i.onload=()=>{pics[n]=i;if(n==='cover')cover()};i.src=n+(n==='cover'?'.jpg':'.png')}
 function shape(g,c,pts){g.fillStyle=c;g.beginPath();g.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=4)g.quadraticCurveTo(pts[i],pts[i+1],pts[i+2],pts[i+3]);g.fill()}
 function limb(g,c,w,p){g.strokeStyle=c;g.lineCap=g.lineJoin='round';for(let i=0;i<p.length-2;i+=2){g.lineWidth=w-i*2;g.beginPath();g.moveTo(p[i],p[i+1]);g.lineTo(p[i+2],p[i+3]);g.stroke()}}
 function mix(a,b,m){const n=i=>Math.round(parseInt(a.substr(i,2),16)*(1-m)+parseInt(b.substr(i,2),16)*m);return`rgb(${n(1)},${n(3)},${n(5)})`}
 function person(g,p,m,woman){
   g.save();g.translate(p.x,300);g.scale(p.f,1);
-  const pic=pics[m>.5?'wolf':'woman'];
-  if(pic&&woman){const h=m>.5?190:160;g.drawImage(pic,-pic.width*h/pic.height/2,-h,pic.width*h/pic.height,h);g.restore();return}
+  const pic=pics[p.foe?(m>.5?'enemywolf':'enemy'):(m>.5?'wolf':'woman')];
+  if(pic&&(p.foe||woman||m>.5)){const h=m>.5?190:160;g.drawImage(pic,-pic.width*h/pic.height/2,-h,pic.width*h/pic.height,h);g.restore();return}
   if(m>0&&m<1)g.translate(Math.sin(m*90)*4,0); // body shakes while changing
   g.fillStyle='#0006';g.beginPath();g.ellipse(0,1,38,7,0,0,7);g.fill();
   const howling=m>.1&&m<.9;
@@ -345,6 +347,10 @@ function person(g,p,m,woman){
   limb(g,mix('#6a4535','#a9a3b5',m),2,[x-8,y-12,x+4,y-15]);
   g.fillStyle=m>.5?'#ffc933':'#1a0e0a';g.beginPath();g.arc(x+6,y-2,1.8+m,0,7);g.fill();
   if(m>.6)limb(g,'#fff',2,[x+16,y+6,x+18,y+11]);
+  if(p.gear==='beard')shape(g,hair,[x-6,y+8,x+2,y+34,x+12,y+7,x+2,y+12,x-6,y+8]);
+  if(p.gear==='helmet')shape(g,'#9aa0ac',[x-15,y-2,x-14,y-24,x+2,y-23,x+16,y-22,x+14,y-6,x,y-10,x-15,y-2]);
+  if(p.gear==='crown')shape(g,'#e0b84a',[x-13,y-12,x-14,y-30,x-6,y-20,x,y-32,x+5,y-20,x+13,y-30,x+12,y-12]);
+  if(p.gear==='hood')limb(g,cloth,9,[x-11,y+14,x-16,y-13,x+2,y-20,x+14,y-10]);
   g.restore();
 }
 function cover(){
