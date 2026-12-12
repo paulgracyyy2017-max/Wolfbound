@@ -12,6 +12,9 @@ h1{font-size:2.6rem;text-align:center;letter-spacing:.06em}
 p{margin:8px 0}
 button{font:inherit;color:var(--moon);background:var(--pine);border:1px solid #6f8f86;border-radius:6px;padding:10px;cursor:pointer}
 #menu button{display:block;width:100%;text-align:left;margin:8px 0}
+html,body{overscroll-behavior:none}
+#game,#game *{touch-action:none;-webkit-touch-callout:none}
+#pad button{min-height:52px}
 canvas{width:100%;display:block;border-radius:6px;background:#000}
 #pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;touch-action:none}
 #pad button{touch-action:none;padding:14px 2px}
@@ -62,11 +65,18 @@ function shop(m){
     b.onclick=()=>{if(!owned&&save.coins>=cost){save.coins-=cost;buy();persist();menu()}};m.appendChild(b)}
 }
 let allies=[],pits=[],fx=0;
+// [is a woman, hair colour, clothing colour] for each hero
+const LOOK=[[false,'#1c120d','#2d4a3a'],[true,'#101014','#284b72'],[true,'#8a3b1f','#4d3b28'],[true,'#d8c9a0','#5a3048'],[true,'#3a1d10','#2b5a52'],[true,'#161616','#6a2430'],[true,'#d8c9a0','#5a3048'],[true,'#3a1d10','#2b5a52'],[true,'#101014','#284b72']];
+// [is a woman, hair, clothing, name] for each story's captive
+const CAPTIVE=[[true,'#5a2c14','#8a5a7a','Luna'],[true,'#101014','#7a7a50','Sister'],[false,'#3a2a1a','#6a6a6a','Debtor'],[false,'#777777','#4a5a6a','Outcast'],[false,'#cccccc','#5a4a3a','Elder'],[false,'#2a1a10','#8a6a3a','Witness']];
+const dress=(p,L)=>Object.assign(p,{hair:L[1],cloth:L[2]});
 // health, speed, damage, size (the last one is the archer)
 const TYPES=[[60,2,8,1],[100,1.3,12,1.1],[130,1.2,18,1.3],[190,1.8,15,1.2],[50,1.6,9,1]];
 const $=id=>document.getElementById(id),x2=$('c').getContext('2d'),keys={};
 let save={coins:0,done:[]},S,stage,hero,foe,state,raf,last=0;
 try{save=JSON.parse(localStorage.getItem('wolfbound'))||save}catch(e){}
+save=Object.assign({},save);save.done=Array.isArray(save.done)?save.done:[];save.at=save.at||{};
+for(const k of['coins','pack','land','best'])save[k]=Number(save[k])||0;
 
 function menu(){
   cancelAnimationFrame(raf);$('game').hidden=true;$('art').hidden=false;const m=$('menu');m.hidden=false;
@@ -112,13 +122,17 @@ const PLAN=[
 ].map(s=>s.split('|').map(x=>[x.slice(0,-2),x.slice(-1)]));
 const GOAL={h:'Defeat them all and reach the far right.',c:'Find all three glowing clues.',v:'Stay alive for 30 seconds.',r:'Clear the guards, then hold Block beside the cage.',e:'Escort them right. Hold Block beside them to shield them.',m:'Defeat the captain.',B:'End this.'};
 const LANDS=['River Crossing','Pine Ridge','Old Village','Frost Peak','Blood Moon Keep'];
-let shots=[],clues=[],timer=0,combo=0,comboT=0,tick=0;
+let deadline=0,flag=0,shots=[],clues=[],timer=0,combo=0,comboT=0,tick=0;
 function mission(){
   if(S>5){const k=stage,name=S===6?'Wave '+(k+1):S===7?'Champion '+(k+1):'Raid on '+LANDS[(save.land||0)%5];
     const n=S===8?3+((save.land||0)%5):Math.min(5,2+k);
     const list=S===7?[[[0,1,2,1,3][k],600,name]]:Array.from({length:n},(_,i)=>[[0,1,4,2][(i+k)%4],600+i*(S===8?180:220),'Enemy']);
-    return{t:name,bg:S===8?(save.land||0)%5+1:k%6,say:[STORIES[S][2]],foes:list,arena:1}}
+    if(S===6)return{t:name,g:'v',bg:k%6,say:[STORIES[S][1]+': Survive 30 seconds. They keep coming.'],foes:list};
+    if(S===8)return{t:name,g:'f',bg:(save.land||0)%5+1,say:[STORIES[S][1]+': Take their banner. Stand beside it until it is ours.'],foes:list};
+    return{t:name,bg:S===8?(save.land||0)%5+1:k%6,say:[STORIES[S][1]+': One champion at a time. Your wounds carry over.'],foes:list,arena:1}}
   const[t,g]=PLAN[S][stage],hard=Math.floor(stage/3);
+  const L=S===0&&LUNA[{0:0,2:1,4:2,6:3,7:4}[stage]];
+  if(L)return{t,g,bg:L.bg,say:L.say,foes:L.foes,cage:L.cage||0,escort:g==='e'};
   const say=[STORIES[S][1]+': '+GOAL[g]];
   const story=g==='B'?2:stage===0?0:stage===2?1:-1;
   if(story>=0){const own=S?SAY[S][story]:[['Kael: Her scent leads into the forest.'],['Luna: Kael? It is a trap.','Kael: I am not leaving without you.'],['Alpha: Her blood will start my war.','Kael: It will end with you.']][story];say.unshift(...own)}
@@ -127,14 +141,15 @@ function mission(){
   return{t,g,bg:[0,1,2,5,4,3][g==='B'?5:(S+stage)%5],say,foes,cage:g==='r'?1550:0,escort:g==='e'};
 }
 function setup(){
+  const carry=S===7&&stage>0&&state==='won'?Math.min(100,hero.hp+25):100;
   M=mission();line=0;cam=0;
-  hero={x:100,hp:100,f:1,cd:0,hit:0,heavy:0,rage:0,morph:0,wolf:0,dodge:0,inv:0,block:false};
+  hero={x:100,hp:carry,f:1,cd:0,hit:0,heavy:0,rage:0,morph:0,wolf:0,dodge:0,inv:0,block:false};
   foes=M.foes.map(([t,x,name])=>{const T=TYPES[t];return{x,name,type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0}});
-  luna=M.escort?{x:50,f:1,hit:0}:M.cage?{x:M.cage,f:-1,hit:0,caged:1}:null;
+  luna=M.escort?{x:50,f:1,hit:0}:M.cage?{x:M.cage,f:-1,hit:0,caged:1,free:0}:null;
   allies=Array.from({length:save.pack||0},(_,i)=>({x:40+i*25,f:1,hit:0,cd:i*20}));
   pits=M.arena||M.foes[0][0]===3?[]:[400,950];fx=0;
   if(S>5){foes.forEach(e=>{e.hp=e.max=e.max*(1+stage*.12)})}
-  shots=[];clues=M.g==='c'?[450,1050,1700]:[];timer=M.g==='v'?1800:0;tick=0;combo=0;
+  shots=[];clues=M.g==='c'?[450,1050,1700]:[];timer=M.g==='v'?1800:0;flag=0;deadline=S===1&&M.g==='r'?3600:0;tick=0;combo=0;
   if(luna&&!M.arena){luna.hp=100}
   state='intro';for(const k in keys)keys[k]=false;
 }
@@ -142,11 +157,12 @@ function press(k){
   if(state!=='fight'){if(k==='j'){
     if(state==='intro'){if(++line>=M.say.length)state='fight'}
     else if(state==='won'){stage++;setup()}
-    else if(state==='lost')setup();
+    else if(state==='lost'){if(S===7)stage=0;setup()}
     else menu()}
     return}
-  if(k==='j'&&!hero.cd){combo=comboT?combo%3+1:1;comboT=45;strike(combo===3?24:12,combo===3?32:18,combo===3?95:80)}
-  if(k==='k'&&!hero.cd){hero.cd=55;hero.heavy=16} // slow wind-up, then lands
+  if(k==='j'&&!hero.cd){combo=comboT?combo%3+1:1;comboT=45;hero.kick=combo===3;strike(combo===3?24:12,combo===3?32:18,combo===3?95:80)}
+  if(k==='s')hero.guard=12;
+  if(k==='k'&&!hero.cd){hero.kick=false;hero.cd=55;hero.heavy=16} // slow wind-up, then lands
   if(k==='l'&&!hero.dodge){hero.dodge=45;hero.inv=20}
   if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
 }
@@ -156,6 +172,8 @@ function strike(d,cd,reach){
     if(e.hp<=0||gap<-20||gap>reach)continue;
     let dmg=(d+(save.blade?8:0)+save.done.length*2)*(hero.wolf?1.8:1);
     if(e.type===1&&d<20)dmg/=2;
+    if(d>30&&e.hp<e.max*.25){dmg=e.hp;fx=45;tone(45,.6,'sawtooth',.35)}
+    if(d>20){e.down=35;tone(50,.3,'sine',.5)}
     e.hp-=dmg;e.flash=8;e.x+=hero.f*(d>20?45:10);if(d>20)e.wind=0;
     hero.rage=Math.min(100,hero.rage+d);tone(d>20?70:130,.15,'square',.2);
     if(e.hp<=0)save.coins+=e.type===3?100:20;
@@ -164,7 +182,7 @@ function strike(d,cd,reach){
 function store(){try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}}
 function update(){
   if(state!=='fight')return;
-  for(const k of['cd','hit','dodge','inv'])if(hero[k])hero[k]--;
+  for(const k of['cd','hit','dodge','inv','guard'])if(hero[k])hero[k]--;
   if(hero.wolf){hero.wolf--;hero.morph=Math.min(1,hero.morph+1/90);if(hero.morph<1)return}
   else hero.morph=Math.max(0,hero.morph-1/45);
   hero.block=!!keys.s;
@@ -173,6 +191,7 @@ function update(){
   hero.x=Math.max(30,Math.min(1780,hero.x));
   if(fx)fx--;
   if((keys.a||keys.d)&&!hero.block)hero.step=(hero.step||0)+.25;else hero.step=0;
+  if(hero.step&&(hero.step*4)%18===0)tone(90,.06,'triangle',.12);
   if(!hero.inv&&pits.some(p=>Math.abs(hero.x-p)<30)){hero.hp-=10;hero.inv=40;tone(200,.3,'sawtooth',.2)}
   for(const a of allies){if(a.hit)a.hit--;if(a.cd)a.cd--;
     const e=foes.find(e=>e.hp>0&&Math.abs(e.x-hero.x)<420),to=e?e.x-60:hero.x-90;
@@ -183,6 +202,7 @@ function update(){
   const shield=()=>keys.s&&Math.abs(hero.x-luna.x)<75;
   for(const e of foes){if(e.hp<=0)continue;
     if(e.flash)e.flash--;
+    if(e.down){e.down--;continue}
     const prey=luna&&!luna.caged&&M.escort&&Math.abs(luna.x-e.x)<Math.abs(hero.x-e.x)?luna:hero;
     const gap=prey.x-e.x,dist=Math.abs(gap),angry=e.hp<e.max/2&&e.type===3,bow=e.type===4;
     if(dist>430)continue;
@@ -190,7 +210,7 @@ function update(){
     if(e.wind){if(!--e.wind){
       if(bow)shots.push({x:e.x,v:e.f*7});
       else{if(e.type===0)e.x+=e.f*35;
-        if(Math.abs(prey.x-e.x)<95){if(prey===hero)hurt(e.dmg);else if(!shield())luna.hp-=e.dmg*.6}}
+        if(Math.abs(prey.x-e.x)<95){if(prey===hero&&hero.block&&hero.guard){e.down=60;hero.rage=Math.min(100,hero.rage+20);tone(900,.2,'square',.2)}else if(prey===hero)hurt(e.dmg);else if(!shield())luna.hp-=e.dmg*.6}}
       e.cd=angry?30:bow?110:75}}
     else{if(dist>stop)e.x+=e.f*e.sp*(angry?1.6:1);else if(bow&&dist<150)e.x=Math.max(30,Math.min(1780,e.x-e.f));
       if(e.cd)e.cd--;else if(dist<(bow?300:90))e.wind=angry?22:36}
@@ -198,22 +218,31 @@ function update(){
   for(const s of shots){s.x+=s.v;if(Math.abs(s.x-hero.x)<20&&!hero.inv){hurt(9);s.x=-99}}
   shots=shots.filter(s=>s.x>0&&s.x<1850);
   clues=clues.filter(c=>{if(Math.abs(c-hero.x)>30)return true;tone(880,.4,'sine',.2);return false});
-  if(timer){timer--;if(timer%420===0&&timer)for(const d of[-380,380])foes.push({x:Math.max(30,Math.min(1780,hero.x+d)),name:'Raider',type:0,hp:60,max:60,sp:2,dmg:8,size:1,f:1,cd:40,wind:0,flash:0})}
+  if(S===6&&timer&&timer%360===0&&foes.filter(e=>e.hp>0).length<6){
+    const boss=(stage+1)%5===0&&timer===720;
+    for(let i=0;i<(boss?1:1+Math.min(2,stage/3|0));i++){const t=boss?3:[0,1,4,2][(stage+i+timer/360)%Math.min(4,2+stage)|0],T=TYPES[t],k=1+Math.min(1,stage*.1),x=Math.max(30,Math.min(1780,hero.x+(i%2?-400:400)));
+      foes.push({x,name:boss?'Boss':'Raider',type:t,hp:T[0]*k,max:T[0]*k,sp:T[1],dmg:T[2]*Math.min(1.5,1+stage*.05),size:T[3],f:-1,cd:50,wind:0,flash:0})}}
+  if(timer){timer--;if(S!==6&&timer%420===0&&timer)for(const d of[-380,380])foes.push({x:Math.max(30,Math.min(1780,hero.x+d)),name:'Raider',type:0,hp:60,max:60,sp:2,dmg:8,size:1,f:1,cd:40,wind:0,flash:0})}
   const clear=foes.every(e=>e.hp<=0);
   if(luna){
-    if(luna.caged){if(keys.s&&Math.abs(hero.x-luna.x)<80&&!foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<250)){if(++luna.free>90||!luna.free){luna.caged=0;fx=60;howl()}}else luna.free=0}
+    if(luna.caged){
+      if(tick%40===0&&Math.abs(hero.x-luna.x)<450&&foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<300))luna.hp-=2;
+      if(keys.s&&Math.abs(hero.x-luna.x)<80&&!foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<250)){if(++luna.free>=90){luna.free=0;luna.caged=0;fx=60;howl()}}else luna.free=0}
     else{const to=hero.x-hero.f*55;luna.x+=Math.max(-3,Math.min(3,to-luna.x));luna.f=hero.f;
       if(M.escort&&pits.some(p=>Math.abs(luna.x-p)<20)&&!shield()&&tick%30===0)luna.hp-=4}}
-  if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';if(S===8&&save.pack){save.pack--;persist()}return}
+  if(deadline&&luna.caged&&!--deadline){state='lost';return}
+  if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';tone(110,1.2,'sawtooth',.2);if(S===8&&save.pack){save.pack--;persist()}return}
   const end=hero.x>1750;
-  const done=M.arena||M.g==='m'||M.g==='B'?clear:M.g==='v'?!timer:M.g==='c'?!clues.length&&clear:M.g==='r'?!luna.caged&&clear&&end:clear&&end;
+  if(M.g==='f'){if(Math.abs(hero.x-1700)<90&&!foes.some(e=>e.hp>0&&Math.abs(e.x-1700)<250))flag++;else flag=Math.max(0,flag-2);
+    if(tick%480===0&&foes.filter(e=>e.hp>0).length<4)foes.push({x:1780,name:'Defender',type:1,hp:100,max:100,sp:1.3,dmg:12,size:1.1,f:-1,cd:40,wind:0,flash:0})}
+  const done=M.g==='f'?flag>=240:M.arena||M.g==='m'||M.g==='B'?clear:M.g==='v'?!timer:M.g==='c'?!clues.length&&clear:M.g==='r'?!luna.caged&&clear&&end:clear&&end;
   if(done){
     save.at=save.at||{};save.coins+=40+(save.land||0)*20;
     if(S===6)save.best=Math.max(save.best||0,stage+1);
     if(S===8)save.land=(save.land||0)+1;
     if(stage+1<count()){state='won';if(S<6)save.at[S]=stage+1}
     else{state='end';if(S<6)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
-    persist();
+    persist();[392,523,659].forEach((f,i)=>setTimeout(()=>tone(f,.5,'triangle',.15),i*150));
   }
 }
 function hurt(d){if(hero.inv)return;hero.hp-=(hero.block?d*.2:d)*(save.armour?.7:1);hero.inv=20}
@@ -239,34 +268,41 @@ function draw(){
   if(fx){x2.strokeStyle=`rgba(255,215,90,${fx/90})`;x2.lineWidth=5;for(let i=0;i<3;i++){x2.beginPath();x2.arc(hero.x,220,(90-fx+i*25)%110+10,0,7);x2.stroke()}
     for(let i=0;i<14;i++){const r=(90-fx)*2+i*7%30;x2.fillStyle='#ffd34d';x2.fillRect(hero.x+Math.cos(i)*r,220+Math.sin(i)*r,5,5)}}
   for(const c of clues){x2.fillStyle=`rgba(255,220,100,${.6+Math.sin(tick/10)*.3})`;x2.beginPath();x2.arc(c,280,11,0,7);x2.fill()}
+  if(M.g==='f'){x2.fillStyle='#ddd';x2.fillRect(1700,140,6,160);x2.fillStyle=mix('#a3293a','#3f8f86',Math.min(1,flag/240));x2.fillRect(1706,140,60,40);x2.fillStyle='#ffd34d';x2.fillRect(1670,125,flag/3,7)}
   x2.fillStyle='#eee';for(const s of shots)x2.fillRect(s.x-14,215,28,3);
-  if(luna){person(x2,luna,0,true);
-    if(M.escort){x2.fillStyle='#8fd67a';x2.fillRect(luna.x-30,130,60*Math.max(0,luna.hp)/100,6)}
+  if(luna){const C=CAPTIVE[S];person(x2,dress(luna,C),0,C[0]);
+    x2.font='13px Georgia';x2.textAlign='center';x2.fillStyle='#fff';x2.fillText(C[3],luna.x,122);x2.fillStyle='#8fd67a';x2.fillRect(luna.x-30,126,60*Math.max(0,luna.hp)/100,6);
+    
     if(luna.free){x2.fillStyle='#ffd34d';x2.fillRect(luna.x-40,115,luna.free*80/90,8)}
     if(luna.caged){x2.fillStyle='#8a8a99';for(let i=-40;i<=40;i+=16)x2.fillRect(luna.x+i,140,4,160)}}
   for(const e of foes){if(e.hp<=0)continue;
     x2.save();if(e.wind>8){x2.translate(e.x,300);x2.rotate(-e.f*.15);x2.translate(-e.x,-300)}else if(e.wind){x2.translate(e.f*18,0)}
-    fighter(e,e.flash?'#fff':'#a3293a',e.size,e.wind>0&&e.wind<8,e.type===2||e.type===3);
+    const wolf=e.type===2||e.type===3;
+    x2.fillStyle='#d0445a88';x2.beginPath();x2.ellipse(e.x,301,44*e.size,9,0,0,7);x2.fill();
+    x2.save();x2.globalAlpha=e.flash?.5:1;x2.translate(e.x,300);if(e.down)x2.rotate(-e.f*Math.min(1.3,e.down/15));x2.scale(e.size,e.size);x2.translate(0,-300);
+    person(x2,{x:0,f:e.f,hit:e.wind>0&&e.wind<8,step:e.wind?0:tick/6},wolf?1:0,false);x2.restore();
     if(e.type===4){x2.strokeStyle='#d9b44a';x2.lineWidth=4;x2.beginPath();x2.arc(e.x+e.f*25,215,32,e.f>0?-1.3:1.84,e.f>0?1.3:4.44);x2.stroke()}x2.restore();
-    x2.fillStyle='#d0445a';x2.fillRect(e.x-30,290-155*e.size,60*e.hp/e.max,6);
-    if(e.wind){x2.fillStyle='#ffd34d';x2.font='bold 36px Georgia';x2.textAlign='center';x2.fillText('!',e.x,280-160*e.size)}}
+    x2.fillStyle='#d0445a';x2.fillRect(e.x-30,300-195*e.size,60*e.hp/e.max,6);
+    if(e.wind){x2.fillStyle='#ffd34d';x2.font='bold 36px Georgia';x2.textAlign='center';x2.fillText('!',e.x,290-195*e.size)}}
   x2.save();
   if(hero.dodge>25){x2.translate(hero.x,245);x2.rotate(-hero.f*(45-hero.dodge)/20*6.28);x2.translate(-hero.x,-245)}
   if(hero.heavy){x2.strokeStyle='#ffd34d';x2.lineWidth=3;x2.beginPath();x2.arc(hero.x,220,20+hero.heavy*3,0,7);x2.stroke()}
-  person(x2,hero,hero.morph,S>0);
+  person(x2,dress(hero,LOOK[S]),hero.morph,LOOK[S][0]);
   if(save.blade&&hero.morph<.5){x2.strokeStyle='#e8f0ff';x2.lineWidth=4;x2.beginPath();x2.moveTo(hero.x+hero.f*32,204);x2.lineTo(hero.x+hero.f*(hero.hit?100:55),hero.hit?204:145);x2.stroke()}
   x2.restore();
   if(hero.block){x2.strokeStyle='#e8e4cf';x2.lineWidth=4;x2.beginPath();x2.arc(hero.x,230,65,0,7);x2.stroke()}
   x2.restore();
-  bar(15,15,hero.hp/100,'#4fb3a7');bar(15,32,hero.rage/100,'#d9b44a');
+  bar(15,15,hero.hp/100,'#4fb3a7');bar(15,32,hero.wolf?hero.wolf/600:hero.rage/100,hero.wolf?'#ff7a2f':'#d9b44a');
+  x2.fillStyle='#fff';x2.font='11px Georgia';x2.textAlign='left';x2.fillText('Health',19,25);x2.fillText(hero.wolf?'Wolf form':hero.rage>=100?'Wolf power ready':'Wolf energy',19,42);
   x2.font='15px Georgia';x2.fillStyle='#e8e4cf';x2.textAlign='right';x2.fillText(`${stage+1}/${count()} ${M.t}`,625,25);
   if(state==='fight'){
-    text(M.arena?'Defeat every enemy':GOAL[M.g]+(timer?' '+Math.ceil(timer/60)+'s':''),80,16);
+    text(M.arena?'Defeat every enemy':(M.g==='f'?'Hold the ground beside the banner':GOAL[M.g])+(timer?' '+Math.ceil(timer/60)+'s':''),80,16);
+    if(deadline&&luna.caged)text('Execution in '+Math.ceil(deadline/60)+'s',105,18);
     return}
   x2.fillStyle='#000c';x2.fillRect(0,80,640,200);
   if(state==='intro'){const who=M.say[line].split(':')[0],mine=who===STORIES[S][1];
     x2.fillStyle='#000';x2.fillRect(0,0,640,360);
-    x2.save();x2.translate(mine?110:530,480);x2.scale(2.2,2.2);x2.translate(0,-300);person(x2,{x:0,f:mine?1:-1,hit:0},0,mine?S>0:/Luna|Sister/.test(who));x2.restore();
+    x2.save();x2.translate(mine?110:530,480);x2.scale(2.2,2.2);x2.translate(0,-300);person(x2,dress({x:0,f:mine?1:-1,hit:0},mine?LOOK[S]:CAPTIVE[S]||[]),0,mine?LOOK[S][0]:/Luna|Sister/.test(who));x2.restore();
     x2.fillStyle='#000b';x2.fillRect(0,270,640,90);text(M.t,40,26);text(M.say[line],305,18)}
   else{text({won:'Mission complete',lost:'You have fallen',end:'Story complete'}[state],130,32);
     text(state==='lost'?'Attack: retry. Menu: choose a story.':state==='end'?STORIES[S][3]:'Your progress is saved.',185,19)}
@@ -291,10 +327,10 @@ function person(g,p,m,woman){
   g.fillStyle='#0006';g.beginPath();g.ellipse(0,1,38,7,0,0,7);g.fill();
   const howling=m>.1&&m<.9;
   g.scale(1+m*.3,(1+m*.25)*(howling?.9+Math.sin(m*9)*.06:1));g.shadowColor=m?'#ffc933':'#9fb8ff';g.shadowBlur=howling?30:8;
-  const skin=mix('#b97f62','#4a4650',m),cloth=mix('#284b55','#3a3640',m),hair=mix('#24140f','#6b6673',m),lean=m*16,w=woman?0:5,swing=p.hit;
+  const skin=mix('#b97f62','#4a4650',m),cloth=mix(p.cloth||'#284b55','#3a3640',m),hair=mix(p.hair||'#24140f','#6b6673',m),lean=m*16,w=woman?0:5,swing=p.hit;
   if(m>.4)limb(g,hair,14,[-12,-62,-38,-55,-52,-28]); // tail
   if(woman)shape(g,hair,[-4+lean,-135,-30+lean,-125,-22+lean,-70,-4+lean,-85,8+lean,-120]);
-  limb(g,cloth,17,[-7,-65,-14-m*10+Math.sin(p.step||0)*14,-34,-18+Math.sin(p.step||0)*22,0]);limb(g,cloth,17,[7,-65,18+m*6-Math.sin(p.step||0)*14,-34,16-Math.sin(p.step||0)*22,0]);
+  limb(g,cloth,17,[-7,-65,-14-m*10+Math.sin(p.step||0)*14,-34,-18+Math.sin(p.step||0)*22,0]);limb(g,cloth,17,p.kick&&swing?[7,-65,36,-68,66,-72]:[7,-65,18+m*6-Math.sin(p.step||0)*14,-34,16-Math.sin(p.step||0)*22,0]);
   limb(g,skin,10+m*6,swing?[lean-6,-100,lean+10,-85,lean+28,-92]:[lean-6,-100,lean-16,-78,lean-4+m*8,-62+m*14]);
   shape(g,cloth,[-13-w,-66,-2,-80,-9+lean/2-w,-84,-22+lean-w-m*10,-100,-9+lean,-108,lean+4,-112,13+lean+w,-106,22+lean+m*8,-94,9+lean/2+w,-84,6+w,-76,14,-66,0,-58,-13-w,-66]);
   const arm=swing?[lean+8,-100,lean+32,-96,lean+58+m*8,-96]:[lean+8,-100,lean+22,-78,lean+32,-96+m*30];
