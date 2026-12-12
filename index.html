@@ -187,7 +187,8 @@ function press(k){
   if(k==='s')hero.guard=12;
   if(k==='k'&&!hero.cd){hero.kick=false;hero.cd=55;hero.heavy=16} // slow wind-up, then lands
   if(k==='l'&&!hero.dodge&&!hero.rest){hero.dodge=45;hero.inv=45;hero.rest=90}
-  if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
+  if(k==='i'&&hero.wolf){hero.rage=hero.wolf/6;hero.wolf=0}
+  else if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
 }
 function strike(d,cd,reach){
   if(cd)hero.cd=cd;hero.hit=12;
@@ -319,7 +320,7 @@ function world(){
   for(const e of [...foes].sort((a,b)=>a.z-b.z)){if(e.hp<=0)continue;
     x2.fillStyle='#d0445a88';x2.beginPath();x2.ellipse(e.x,301+(e.z||0),44*e.size,9,0,0,7);x2.fill();
     x2.save();x2.globalAlpha=e.flash?.5:1;x2.translate(e.x,300+e.z-(e.leap?Math.sin(e.leap/14*3.14)*45:0));if(e.down)x2.rotate(-e.f*Math.min(1.3,e.down/15));x2.scale(e.size,e.size);x2.translate(0,-300);
-    person(x2,{foe:1,v:e.type===3?'queen':e.type===1?'rogue':e.type===4?'assassin':e.x%2?'rogue':'assassin',x:0,f:e.f,hit:e.wind>0&&e.wind<8,step:e.wind?0:tick/6},e.type===2||e.type===5||(e.type===3&&e.hp<e.max/2)?1:0,false);x2.restore();
+    person(x2,{hair:'#14090a',cloth:'#7a2028',foe:1,v:e.type===3?'queen':e.type===1?'rogue':e.type===4?'assassin':e.x%2?'rogue':'assassin',x:0,f:e.f,hit:e.wind>0&&e.wind<8,step:e.wind?0:tick/6},e.type===2||e.type===5||(e.type===3&&e.hp<e.max/2)?1:0,false);x2.restore();
     x2.fillStyle='#d0445a';x2.fillRect(e.x-30,300-195*e.size,60*e.hp/e.max,6);
     if(e.type===4){x2.strokeStyle='#d9b44a';x2.lineWidth=4;x2.beginPath();x2.arc(e.x+e.f*30,215,32,e.f>0?-1.3:1.84,e.f>0?1.3:4.44);x2.stroke()}
     if(e.wind){x2.fillStyle='#ffd34d';x2.font='bold 36px Georgia';x2.textAlign='center';x2.fillText('!',e.x,290-195*e.size)}}
@@ -397,14 +398,7 @@ function villain(g,p){
 }
 function person(g,p,m,woman){
   g.save();g.translate(p.x,300);g.scale(p.f,1);
-  const wolf=m>.5;
-  if(p.foe&&!wolf){villain(g,p);g.restore();return}
-  const pic=pics[p.foe?'foewolf':wolf?'wolf':woman?'woman':'man'];
-  if(pic){g.translate(0,-Math.abs(Math.sin(p.step||0))*(wolf?9:4));
-    if(wolf){const t=130,w=pic.width*t/pic.height;if(p.hit){g.translate(34,-28);g.rotate(-.35)}g.scale(-1,1);g.drawImage(pic,-w/2,-t,w,t);
-      if(p.hit){g.strokeStyle='#fff';g.lineWidth=3;for(let i=0;i<3;i++){g.beginPath();g.moveTo(-70,-100+i*16);g.lineTo(-40,-70+i*16);g.stroke()}}}
-    else puppet(g,p,woman?'woman':'man',175);
-    g.restore();return}
+  g.scale(1.15,1.15);
   if(m>0&&m<1)g.translate(Math.sin(m*90)*4,0); // body shakes while changing
   g.fillStyle='#0006';g.beginPath();g.ellipse(0,1,38,7,0,0,7);g.fill();
   const howling=m>.1&&m<.9;
