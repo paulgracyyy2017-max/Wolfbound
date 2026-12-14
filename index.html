@@ -62,17 +62,17 @@ const SAY=[0,
 [['Mara: They burned our homes.','Scout: Some of us still live.'],['Mara: That beast guards our people.','Scout: Then free them.'],['Invader: This land is mine.','Mara: My mother is buried here.']],
 [['Vera: Who paid you?','Mercenary: Your best friend.'],['Guard: He warned us about you.','Vera: Not enough.'],['Friend: Your father never saw it coming.','Vera: You will.']]];
 const persist=()=>{try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}};
-const rank=()=>['Omega','Warrior','Beta','Alpha'][Math.min(3,Math.floor(save.done.filter(i=>i<6).length/2))];
+const rank=()=>['Omega','Warrior','Beta','Alpha'][Math.min(3,Math.floor(save.done.filter(i=>story(i)).length/2))];
 function missions(i){
-  const m=$('menu'),open=save.done.includes(i)?8:Math.max(save.top[i]||0,save.at[i]||0);
+  const m=$('menu'),open=save.done.includes(i)?99:Math.max(save.top[i]||0,save.at[i]||0);
   m.innerHTML=`<h2 style="text-align:center">${STORIES[i][0]}</h2><p>Finish a mission to unlock the next one.</p>`;
   const add=(label,on,locked)=>{const b=document.createElement('button');b.textContent=label;b.disabled=locked;if(locked)b.style.opacity=.4;b.onclick=on;m.appendChild(b)};
-  PLAN[i].forEach(([t],k)=>add(`${k+1}. ${t}${k>open?' (locked)':k<open?' (done)':''}`,()=>{S=i;stage=k;m.hidden=true;resize();$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)},k>open));
+  (BOOK[i]||PLAN[i]).forEach(([t,,,goal],k)=>add(`${k+1}. ${t}${goal?': '+goal:''}${k>open?' (locked)':k<open?' (done)':''}`,()=>{S=i;stage=k;part=0;state='menu';m.hidden=true;resize();$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)},k>open));
   add('Back',menu,false);m.scrollTop=0;
 }
 function shop(m){
   save.pack=save.pack||0;save.land=save.land||0;
-  const p=document.createElement('p');p.textContent=`Rank: ${rank()}. Pack: ${save.pack}. Territories: ${save.done.filter(i=>i<6).length+save.land}. Best survival: ${save.best||0} waves.`;m.appendChild(p);
+  const p=document.createElement('p');p.textContent=`Rank: ${rank()}. Pack: ${save.pack}. Territories: ${save.done.filter(i=>story(i)).length+save.land}. Best survival: ${save.best||0} waves.`;m.appendChild(p);
   for(const[label,cost,owned,buy]of[['Recruit a warrior',150,save.pack>=3,()=>save.pack++],['Silver blade, more damage',200,save.blade,()=>save.blade=1],['Leather armour, less harm',200,save.armour,()=>save.armour=1]]){
     const b=document.createElement('button');b.textContent=label+(owned?' (done)':` (${cost} coins)`);
     b.onclick=()=>{if(!owned&&save.coins>=cost){save.coins-=cost;buy();persist();menu()}};m.appendChild(b)}
@@ -98,9 +98,9 @@ for(const k of['coins','pack','land','best'])save[k]=Number(save[k])||0;
 function menu(){
   persist();cancelAnimationFrame(raf);$('game').hidden=true;const m=$('menu');m.hidden=false;
   m.innerHTML=`<img class="top" src="${ASSETS.key}" alt="Wolfbound"><h1 hidden>WOLFBOUND</h1><p style="text-align:center">Battle for the pack. Coins: ${save.coins}. Earn coins to grow your pack.</p>`;
-  STORIES.forEach((s,i)=>{const b=document.createElement('button');
-    b.innerHTML=`<img src="${ASSETS[['key','s1','s2','s3','woman','man','s1','s2','villains'][i]]}" alt=""><span><b>${s[0]}</b>${i<6?', 8 missions':''}${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small></span>`;
-    b.onclick=()=>{if(i<6){missions(i);return}S=i;stage=(save.at||{})[i]||0;m.hidden=true;resize();$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)};
+  [0,1,2,3,4,5,9,10,11,12,13,14,15,6,7,8].forEach(i=>{const s=STORIES[i];const b=document.createElement('button');
+    b.innerHTML=`<img src="${ASSETS[['key','s1','s2','s3','woman','man','s1','s2','villains'][i]||['s1','woman','s2','face','key','s3','villains','forest'][i-9]]}" alt=""><span><b>${s[0]}</b>${story(i)?', '+(BOOK[i]||PLAN[i]).length+' missions':''}${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small></span>`;
+    b.onclick=()=>{if(story(i)){missions(i);return}S=i;stage=(save.at||{})[i]||0;m.hidden=true;resize();$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)};
     m.appendChild(b)});
   shop(m);
 }
@@ -127,7 +127,7 @@ const LUNA=[
 {t:'Homecoming',bg:0,say:['Luna: Their hunters are following us.','Kael: Stay close. We are going home.'],foes:[[0,500,'Hunter'],[0,900,'Hunter'],[2,1300,'Rogue beast']],escort:1}
 ];
 let cam=0,foes=[],line=0,M,luna;
-const count=()=>S<6?PLAN[S].length:S===6?1e9:S===8?1:5;
+const count=()=>S>8?BOOK[S].length:S<6?PLAN[S].length:S===6?1e9:S===8?1:5;
 // Each mission: title and goal. h hunt, c clues, v survive, r free a captive, e escort, m captain, B final boss
 const PLAN=[
 "The hunt h|Her scent c|Enemy territory h|Hold the pass v|The prison r|The traitor's captain m|The rival Alpha B|Homecoming e",
@@ -137,14 +137,67 @@ const PLAN=[
 "Ashes h|Find the banners c|Free the elders r|Road to safety e|Retake the river h|Defend the village v|The rogue beast m|The invading Alpha B",
 "The hired blades h|Scene of the crime c|The hidden witness r|Protect the witness e|Ambush v|Old territory h|His bodyguard m|Your old friend B"
 ].map(s=>s.split('|').map(x=>[x.slice(0,-2),x.slice(-1)]));
-const GOAL={h:'Defeat them all and reach the far right.',c:'Find all three glowing clues.',v:'Stay alive for 30 seconds.',r:'Clear the guards, then hold Block beside the cage.',e:'Escort them right. Hold Block beside them to shield them.',m:'Defeat the captain.',B:'End this.'};
+const GOAL={h:'Defeat them all and reach the far right.',c:'Find all three glowing clues.',v:'Fight off every attacker.',r:'Clear the guards, then hold Block beside the cage.',e:'Escort them right. Hold Block beside them to shield them.',m:'Defeat the captain.',B:'End this.'};
 const LANDS=['River Crossing','Pine Ridge','Old Village','Frost Peak','Blood Moon Keep'];
 let deadline=0,flag=0,shots=[],clues=[],timer=0,combo=0,comboT=0,tick=0;
+// Every story mission is one long adventure in five parts. Each story has its own road, clue and reinforcements.
+const FLAVOUR={0:['Cross the hunting forest','Torn cloth','Rival hunters'],1:['Cross the execution grounds','Forged letter','Pack guards'],2:['Fight down to the arena','Debt mark','Arena thugs'],3:['Cross the rogue lands','Trial token','Alpha loyalists'],4:['March into the burned village','War banner','Invaders'],5:['Follow the traitor’s trail','Witness note','Mercenaries'],
+9:['Cross the night campus','Diary page','Conspiracy wolves'],10:['Get through the palace halls','Healer note','Cassia’s servants'],11:['Cross the royal gardens','Proof','Gareth’s men'],12:['Cross the northern woods','Old memory','Rogue wolves'],13:['Slip through the Lycan court','Secret letter','Varr’s agents'],14:['Ride to the council lands','Alliance token','Aldric’s soldiers'],15:['Cross the black moor','Spell page','Shadow wolves']};
+let part=0;const PARTS=5;
 function mission(){
+  const b=baseMission();if(!story(S))return b;
+  const[road,item,army]=FLAVOUR[S],name=(BOOK[S]||PLAN[S])[stage][0],who=STORIES[S][1],goal=b.goal||GOAL[b.g];
+  const make=(g,obj,extra)=>Object.assign({},b,{t:name,g,goal:obj,stay:false,item:'',cage:0,escort:false,stay:false,waves:5,say:[who+': '+obj+'.'],foes:[[0,650,'Guard'],[1,1000,'Guard'],[5,1350,'Wolf']]},extra);
+  if(part===0)return make('h',road);
+  if(part===1)return make('c','Search the area. Find 3 clues: '+item,{item,foes:[[0,800,'Guard'],[4,1400,'Archer']]});
+  if(part===2)return Object.assign({},b,{t:name,goal,waves:b.g==='v'||b.g==='p'?2:3});
+  if(part===3)return make('h',army+' are coming back. Fight them off and move on',{waves:2});
+  const last=b.g==='B'?b.foes[0][2]:army+' commander';
+  return make('m','Final showdown: defeat the '+last.replace(/^The /,''),{waves:4,foes:[[3,1200,last],[1,900,'Guard'],[5,1500,'Wolf']]});
+}
+// The person you fight for, and the choice at the end: [captive is a woman, name, question, wrong choice, wrong choice]
+const BOND={0:[true,'Luna','Who is your true Luna?','Rival’s spy','False Luna'],1:[true,'Sister','Which one is your real sister?','The traitor','A decoy'],2:[false,'Father','Who walks home with you?','Creditor','Arena boss'],3:[false,'Old friend','Who stood by the Omega?','Bully','Old Alpha'],4:[false,'Elder','Who will rebuild the pack with you?','Invader','Deserter'],5:[false,'Witness','Who tells the truth about your father?','Traitor friend','Hired man'],
+9:[false,'Cole','Who do you walk beside?','Alpha Strand','The mastermind'],10:[false,'Dorian','Which king do you choose?','A false envoy','Cassia’s ally'],11:[false,'Rhys','Which king do you choose?','Gareth','Brock'],12:[false,'Magnar','Which Lycan King is your true mate?','Alpha Colton','Vex'],13:[false,'Cassian','Which king will you stand beside?','King Varr','A false king'],14:[false,'Lucan','Whom do you crown?','Aldric','A pretender'],15:[false,'Loyal healer','Who do you trust to walk with you?','Alpha Corvin','King Draxen']};
+let walls=[],logs=[],flash=0,note='',picked=false,tried=[],order=[];
+function bind(){const B=BOND[S];CAPTIVE[S]=[B[0],B[0]?'#5a2c14':'#1c120d',B[0]?'#8a5a7a':'#2a5a8a',B[1]]}
+function advance(){
+  const x=hero.x,c=cam,keep={hp:Math.min(100,hero.hp+40),wolf:hero.wolf,morph:hero.morph,z:hero.z,f:1};
+  part++;setup();const d=x-100;Object.assign(hero,keep,{x});cam=c;END+=d;
+  foes.forEach(e=>e.x+=d);pits=pits.map(p=>p+d);clues=clues.map(p=>p+d);walls.forEach(w=>w.x+=d);allies.forEach(a=>a.x+=d);
+  if(luna)luna.x=luna.caged||luna.stay?luna.x+d:x-50;
+  flash=260;note=M.goal;tone(523,.5,'triangle',.15);
+}
+function choose(i){
+  const B=BOND[S],name=order[i];if(state!=='choose'||!name||tried.includes(name))return;
+  state='fight';flash=260;
+  if(name===B[1]){picked=true;bind();walls=[];logs=[];foes=[];clues=[];pits=[];shots=[];END=hero.x+750;M=Object.assign({},M,{g:'walk',goal:'Walk away together with '+name,waves:0});luna={x:hero.x+90,f:-1,hit:0,hp:100};note=name+' is with you. Walk on together.';howl()}
+  else{tried.push(name);M.waves=1;nextWave();note=name+' was a trap! Fight, then choose again.'}
+}
+function choiceScreen(){
+  x2.fillStyle='#050a18ee';x2.fillRect(0,0,V,VH);wrap(BOND[S][2],VH*.18,22);
+  order.forEach((n,i)=>{const x=V*(i*2+1)/6,off=tried.includes(n);x2.globalAlpha=off?.25:1;
+    x2.fillStyle='#ffffff18';x2.fillRect(x-V/6+6,VH*.3,V/3-12,VH*.34);
+    x2.save();x2.translate(0,VH*.57-300);person(x2,{x,f:1,hit:0,hair:['#1c120d','#8a3b1f','#d8c9a0'][i],cloth:['#2a5a8a','#6a2430','#3a5a2a'][i]},0,BOND[S][0]);x2.restore();
+    x2.fillStyle='#f4edd0';x2.font='13px Georgia';x2.textAlign='center';x2.fillText(n,x,VH*.62,V/3-14);x2.globalAlpha=1});
+  wrap('Tap the one you choose.',VH*.72,16);
+}
+function nextWave(){
+  M.waves--;const lv=Math.min(7,stage);
+  [0,5,1,4].slice(0,3+(M.waves&1)).forEach((t,i)=>{const T=TYPES[t],k=1+lv*.08;
+    foes.push({x:Math.max(30,Math.min(END-80,hero.x+260+i*110)),z:[0,-30,30,15][i],name:'Enemy',type:t,hp:T[0]*k,max:T[0]*k,sp:T[1],dmg:T[2]*(1+lv*.05),size:T[3],f:-1,cd:60,wind:0,flash:0})});
+  tone(160,.6,'sawtooth',.15);
+}
+function baseMission(){
+  if(S>8){const[t,g,who,goal]=BOOK[S][stage],hero_=STORIES[S][1],hard=stage>BOOK[S].length/2;
+    const foe=g==='c'?'Guard':who,F=a=>a.map(([ty,x])=>[ty,x,foe]);
+    const foes=g==='B'?[[3,1200,who],[5,1500,'Wolf guard']]:g==='m'?[[1,800,who],[2,1400,'Beast']]:g==='p'||g==='v'?[[0,850,who],[5,1100,'Wolf']]:g==='c'?F([[0,800],[4,1400]]):F(hard?[[0,600],[1,950],[4,1300],[5,1600]]:[[0,650],[1,1100],[0,1500]]);
+    const held=g==='r'||g==='e'||g==='p';
+    if(held)CAPTIVE[S][3]=who;
+    return{t,g,bg:[0,1,3,5,4,2,0,3][(stage+S)%8],goal,item:who,say:[hero_+': '+goal+'.',hero_+': '+(g==='p'?'Hold on until the timer ends. Block to shield.':g==='c'?'Walk over all 3 glowing items.':GOAL[g])],foes:held?foes.map(f=>[f[0],f[1],'Enemy']):foes,cage:g==='r'?1550:0,escort:g==='e'||g==='p',stay:g==='p'}}
   if(S>5){const k=stage,name=S===6?'Wave '+(k+1):S===7?'Champion '+(k+1):'Raid on '+LANDS[(save.land||0)%5];
     const n=S===8?3+((save.land||0)%5):Math.min(5,2+k);
     const list=S===7?[[[0,1,2,1,3][k],600,name]]:Array.from({length:n},(_,i)=>[[0,1,4,2][(i+k)%4],600+i*(S===8?180:220),'Enemy']);
-    if(S===6)return{t:name,g:'v',bg:k%6,say:[STORIES[S][1]+': Survive 30 seconds. They keep coming.'],foes:list};
+    if(S===6)return{t:name,g:'v',bg:k%6,say:[STORIES[S][1]+': Defeat every enemy in this wave.'],foes:list};
     if(S===8)return{t:name,g:'f',bg:(save.land||0)%5+1,say:[STORIES[S][1]+': Take their banner. Stand beside it until it is ours.'],foes:list};
     return{t:name,bg:S===8?(save.land||0)%5+1:k%6,say:[STORIES[S][1]+': One champion at a time. Your wounds carry over.'],foes:list,arena:1}}
   const[t,g]=PLAN[S][stage],hard=Math.floor(stage/3);
@@ -158,28 +211,35 @@ function mission(){
   return{t,g,bg:[0,1,2,5,4,3][g==='B'?5:(S+stage)%5],say,foes,cage:g==='r'?1550:0,escort:g==='e'};
 }
 function setup(){
-  const carry=S===7&&stage>0?Math.min(100,(save.hp||75)+25):100;
+  const carry=story(S)&&state==='part'?Math.min(100,hero.hp+60):S===7&&stage>0?Math.min(100,(save.hp||75)+25):100;
   M=mission();line=0;cam=0;
   hero={x:100,hp:carry,f:1,cd:0,hit:0,heavy:0,rage:0,morph:0,wolf:0,dodge:0,inv:0,block:false};
   foes=M.foes.map(([t,x,name])=>{const T=TYPES[t];return{x,name,type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0}});
   luna=M.escort?{x:50,f:1,hit:0}:M.cage?{x:M.cage,f:-1,hit:0,caged:1,free:0}:null;
   allies=Array.from({length:save.pack||0},(_,i)=>({x:40+i*25,f:1,hit:0,cd:i*20}));
   pits=M.arena||M.foes[0][0]===3?[]:[400,950];fx=0;
-  if(S>5){foes.forEach(e=>{e.hp=e.max=e.max*(1+stage*.12)})}
-  shots=[];clues=M.g==='c'?[450,1050,1700]:[];timer=M.g==='v'?1800:0;flag=0;deadline=S===1&&M.g==='r'?3600:0;tick=0;combo=0;
+  if(S>5&&S<9){foes.forEach(e=>{e.hp=e.max=e.max*(1+stage*.12)})}
+  shots=[];clues=M.g==='c'?[450,1050,1700]:[];timer=0;if(M.stay)luna={x:330,f:1,hit:0,hp:100,stay:1};flag=0;deadline=0;tick=0;combo=0;
   if(luna&&!M.arena){luna.hp=100}
-  END=1850+(S<6?stage*260:0);hero.z=0;hero.air=0;hero.rage=100;
-  if(S<6){const extra=Math.ceil(stage/1.5)+(stage?1:0);
+  const lv=S>8?Math.round(stage*7/(BOOK[S].length-1)):stage;END=1850+(story(S)?lv*260:0);hero.z=0;hero.air=0;hero.rage=100;
+  if(story(S)){const extra=Math.ceil(lv/1.5)+(lv?1:0);
     for(let i=0;i<extra;i++){const t=[0,5,1,4][(i+stage)%4],T=TYPES[t];foes.push({x:Math.round(700+(i+1)*(END-900)/(extra+1)),name:'Enemy',type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0})}
-    for(const e of foes){e.hp=e.max=e.max*(1+stage*.12);e.dmg*=1+stage*.07;e.sp*=1+stage*.04}}
+    for(const e of foes){e.hp=e.max=e.max*(1+lv*.12);e.dmg*=1+lv*.07;e.sp*=1+lv*.04}}
   foes.forEach((e,i)=>e.z=[0,-30,30,-15,15][i%5]);
-  state='intro';for(const k in keys)keys[k]=false;
+  state='intro';walls=[];logs=[];if(story(S)){state='fight';picked=false;tried=[];bind();flash=300;note=part?M.goal:STORIES[S][1]+': '+M.goal;
+    const B=BOND[S],o=[B[1],B[3],B[4]],r=(stage+S)%3;order=o.slice(r).concat(o.slice(0,r));
+    walls=[{x:850,hp:60},{x:1500,hp:90}];logs=[];
+    if(part===PARTS-1&&!M.cage)luna={x:1600,f:-1,hit:0,hp:100,caged:1,free:0}}
+  for(const k in keys)keys[k]=false;
 }
 function press(k){
+  if(state==='choose'){if('123'.includes(k))choose(k-1);return}
   if(state!=='fight'){if(k==='j'){
     if(state==='intro'){if(++line>=M.say.length)state='fight'}
-    else if(state==='won'){stage++;setup()}
-    else if(state==='lost'){if(S===7){stage=0;save.at[7]=0;persist()}setup()}
+    else if(state==='part'){part++;setup()}
+    else if(state==='won'){stage++;part=0;setup()}
+    else if(state==='lost'){state='fight';hero.hp=100;hero.inv=150;if(luna)luna.hp=100;shots=[];logs=[];
+      foes.forEach(e=>{e.wind=0;e.cd=90});flash=150;note='You are back. Carry on from here.'}
     else menu()}
     return}
   if(k==='n'&&!hero.air){hero.air=40;tone(300,.2,'sine',.15)}
@@ -191,6 +251,8 @@ function press(k){
   else if(k==='i'&&hero.rage>=100){hero.rage=0;hero.hp=Math.min(100,hero.hp+30);hero.wolf=600;hero.inv=90;fx=90;howl();tone(60,1.5,'sawtooth',.3)}
 }
 function strike(d,cd,reach){
+  for(const w of walls){const gap=(w.x-hero.x)*hero.f;if(gap>-20&&gap<reach+20){w.hp-=d>20?45:15;tone(90,.2,'square',.25)}}
+  walls=walls.filter(w=>w.hp>0);
   if(cd)hero.cd=cd;hero.hit=12;
   for(const e of foes){const gap=(e.x-hero.x)*hero.f;
     if(e.hp<=0||gap<-20||gap>reach||Math.abs(e.z-hero.z)>42)continue;
@@ -213,7 +275,10 @@ function update(){
   if(hero.dodge>25)hero.x-=hero.f*7;
   else if(!hero.block){const v=hero.wolf?6:4;if(keys.a){hero.x-=v;hero.f=-1}if(keys.d){hero.x+=v;hero.f=1}}
   hero.x=Math.max(30,Math.min(END-70,hero.x));
-  if(fx)fx--;if(hero.air)hero.air--;hero.z=Math.max(-50,Math.min(50,hero.z+((keys.x?1:0)-(keys.w?1:0))*3));
+  if(fx)fx--;
+  for(const w of walls)if(hero.x>w.x-45&&hero.x<w.x+20)hero.x=w.x-45;
+  if(story(S)&&M.g!=='walk'&&tick%270===269)logs.push(hero.x+430);
+  logs=logs.map(x=>x-4).filter(x=>{if(x<hero.x-420)return false;if(Math.abs(x-hero.x)<28&&!hero.air&&hero.dodge<=25&&!hero.inv){hurt(8);return false}return true});if(hero.air)hero.air--;hero.z=Math.max(-50,Math.min(50,hero.z+((keys.x?1:0)-(keys.w?1:0))*3));
   if((keys.w||keys.x)&&!hero.step)hero.step=.25;
   hero.rage=Math.min(100,hero.rage+.12);
   for(const e of foes){if(e.hp<=0||hero.air||hero.dodge>25)continue;const side=hero.f>0?1:-1;
@@ -235,7 +300,7 @@ function update(){
     if(e.leap){e.leap--;e.x+=e.f*5}
     const prey=luna&&!luna.caged&&M.escort&&Math.abs(luna.x-e.x)<Math.abs(hero.x-e.x)?luna:hero;
     const gap=prey.x-e.x,dist=Math.abs(gap),angry=e.hp<e.max/2&&e.type===3,bow=e.type===4;
-    if(dist>430)continue;
+    if(dist>430&&!(story(S)&&e.x<hero.x))continue;
     e.f=gap<0?-1:1;const stop=bow?260:60+slot++*22;
     if(e.wind){if(!--e.wind){
       if(bow)shots.push({x:e.x,v:e.f*7});
@@ -247,7 +312,7 @@ function update(){
   }
   for(const s of shots){s.x+=s.v;if(Math.abs(s.x-hero.x)<20&&!hero.inv){hurt(9);s.x=-99}}
   shots=shots.filter(s=>s.x>0&&s.x<1850);
-  clues=clues.filter(c=>{if(Math.abs(c-hero.x)>30)return true;tone(880,.4,'sine',.2);return false});
+  clues=clues.filter(c=>{if(hero.x<c-30)return true;tone(880,.4,'sine',.2);return false});
   if(S===6&&timer&&timer%360===0&&foes.filter(e=>e.hp>0).length<6){
     const boss=(stage+1)%5===0&&timer===720;
     for(let i=0;i<(boss?1:1+Math.min(2,stage/3|0));i++){const t=boss?3:[0,1,4,2][(stage+i+timer/360)%Math.min(4,2+stage)|0],T=TYPES[t],k=1+Math.min(1,stage*.1),x=Math.max(30,Math.min(END-70,hero.x+(i%2?-400:400)));
@@ -256,23 +321,26 @@ function update(){
   const clear=foes.every(e=>e.hp<=0);
   if(luna){
     if(luna.caged){
-      if(tick%40===0&&Math.abs(hero.x-luna.x)<450&&foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<300))luna.hp-=2;
+      if(!picked&&part<PARTS-1&&tick%40===0&&Math.abs(hero.x-luna.x)<450&&foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<300))luna.hp-=2;
       if(keys.s&&Math.abs(hero.x-luna.x)<80&&!foes.some(e=>e.hp>0&&Math.abs(e.x-luna.x)<250)){if(++luna.free>=90){luna.free=0;luna.caged=0;fx=60;howl()}}else luna.free=0}
-    else{const to=hero.x-hero.f*55;luna.x+=Math.max(-3,Math.min(3,to-luna.x));luna.f=hero.f;
+    else{const to=luna.stay?luna.x:hero.x-hero.f*55;luna.x+=Math.max(-3,Math.min(3,to-luna.x));luna.f=hero.f;
       if(M.escort&&pits.some(p=>Math.abs(luna.x-p)<20)&&!shield()&&tick%30===0)luna.hp-=4}}
   if(deadline&&luna.caged&&!--deadline){state='lost';return}
   if(hero.hp<=0||(luna&&luna.hp<=0)){hero.hp=Math.max(0,hero.hp);state='lost';if(S===7){save.at=save.at||{};save.at[7]=0}persist();tone(110,1.2,'sawtooth',.2);if(S===8&&save.pack){save.pack--;persist()}return}
   const end=hero.x>END-100;
+  if(M.waves&&foes.every(e=>e.hp<=0)){nextWave();return}
   if(M.g==='f'){if(Math.abs(hero.x-1700)<90&&!foes.some(e=>e.hp>0&&Math.abs(e.x-1700)<250))flag++;else flag=Math.max(0,flag-2);
     if(tick%480===0&&foes.filter(e=>e.hp>0).length<4)foes.push({x:END-70,name:'Defender',type:1,hp:100,max:100,sp:1.3,dmg:12,size:1.1,f:-1,cd:40,wind:0,flash:0})}
-  const done=M.g==='f'?flag>=240:M.arena||M.g==='m'||M.g==='B'?clear:M.g==='v'?!timer:M.g==='c'?!clues.length&&clear:M.g==='r'?!luna.caged&&clear&&end:clear&&end;
+  const done=M.g==='walk'?end:M.g==='f'?flag>=240:M.arena||M.g==='m'||M.g==='B'?clear:M.g==='v'||M.g==='p'?clear:M.g==='c'?!clues.length&&clear:M.g==='r'?!luna.caged&&clear&&end:clear&&end;
   if(done){
+    if(story(S)&&part<PARTS-1){advance();return}
+    if(story(S)&&!picked){state='choose';return}
     save.at=save.at||{};save.coins+=40+(save.land||0)*20;
-    if(S<6){save.top=save.top||{};save.top[S]=Math.max(save.top[S]||0,stage+1)}
+    if(story(S)){save.top=save.top||{};save.top[S]=Math.max(save.top[S]||0,stage+1)}
     if(S===6)save.best=Math.max(save.best||0,stage+1);
     if(S===8)save.land=(save.land||0)+1;
-    if(stage+1<count()){state='won';if(S<6||S===7)save.at[S]=stage+1;if(S===7)save.hp=hero.hp}
-    else{state='end';if(S<6||S===7)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
+    if(stage+1<count()){state='won';if(story(S)||S===7)save.at[S]=stage+1;if(S===7)save.hp=hero.hp}
+    else{state='end';if(story(S)||S===7)save.at[S]=0;if(!save.done.includes(S))save.done.push(S)}
     persist();[392,523,659].forEach((f,i)=>setTimeout(()=>tone(f,.5,'triangle',.15),i*150));
   }
 }
@@ -308,7 +376,9 @@ function wrap(t,y,size){
 }
 function meter(y,v,c,label){x2.fillStyle='#000a';x2.fillRect(14,y,160,14);x2.fillStyle=c;x2.fillRect(14,y,160*Math.max(0,v),14);x2.fillStyle='#fff';x2.font='11px Georgia';x2.textAlign='left';x2.fillText(label,19,y+11)}
 function world(){
-  for(const c of clues){x2.fillStyle=`rgba(255,220,100,${.6+Math.sin(tick/10)*.3})`;x2.beginPath();x2.arc(c,280,11,0,7);x2.fill()}
+  for(const w of walls){x2.fillStyle='#6d7686';for(const[a,b,r]of[[0,278,30],[-12,240,24],[10,208,20]]){x2.beginPath();x2.arc(w.x+a,b,r,0,7);x2.fill()}x2.fillStyle='#fff';x2.font='12px Georgia';x2.textAlign='center';x2.fillText('Break it',w.x,175)}
+  for(const x of logs){x2.save();x2.translate(x,282);x2.rotate(-x/18);x2.fillStyle='#7a4a24';x2.beginPath();x2.arc(0,0,19,0,7);x2.fill();x2.strokeStyle='#d8a86a';x2.lineWidth=3;x2.beginPath();x2.moveTo(-14,0);x2.lineTo(14,0);x2.stroke();x2.restore()}
+  for(const c of clues){if(M.item){x2.fillStyle='#fff';x2.font='12px Georgia';x2.textAlign='center';x2.fillText(M.item,c,258)}x2.fillStyle=`rgba(255,220,100,${.6+Math.sin(tick/10)*.3})`;x2.beginPath();x2.arc(c,280,11,0,7);x2.fill()}
   for(const p of pits){x2.fillStyle='#c9c9d4';for(let i=-30;i<30;i+=12){x2.beginPath();x2.moveTo(p+i,300);x2.lineTo(p+i+6,275);x2.lineTo(p+i+12,300);x2.fill()}}
   if(M.g==='f'){x2.fillStyle='#ddd';x2.fillRect(1700,140,6,160);x2.fillStyle=mix('#a3293a','#3f8f86',Math.min(1,flag/240));x2.fillRect(1706,140,60,40);x2.fillStyle='#ffd34d';x2.fillRect(1670,125,flag/3,7)}
   x2.fillStyle='#eee';for(const s of shots)x2.fillRect(s.x-14,215,28,3);
@@ -338,9 +408,14 @@ function draw(){
   x2.save();x2.translate(-cam,gy-300);world();x2.restore();
   meter(52,hero.hp/100,'#2f9f93','Health');
   meter(70,hero.wolf?hero.wolf/600:hero.rage/100,hero.wolf?'#ff7a2f':'#b8902a',hero.wolf?'Wolf form':hero.rage>=100?'Wolf power ready':'Wolf energy');
-  x2.font='14px Georgia';x2.fillStyle='#fff';x2.textAlign='left';x2.fillText(`${S===6?'':stage+1+'/'+count()+' '}${M.t}`,14,102);
+  x2.font='14px Georgia';x2.fillStyle='#fff';x2.textAlign='left';x2.fillText(`${S===6?'':stage+1+'/'+count()+' '}${M.t}${story(S)?', part '+(part+1)+'/'+PARTS:''}`,14,102);
+  if(state==='choose'){choiceScreen();return}
   if(state==='fight'){
-    const y=wrap(M.g==='f'?'Hold the ground beside the banner':(M.arena?'Defeat every enemy':GOAL[M.g])+(timer?' '+Math.ceil(timer/60)+'s':''),125,14);
+    if(flash){flash--;x2.fillStyle='#000c';x2.fillRect(8,VH*.27,V-16,100);wrap(note,VH*.27+28,16)}
+    x2.fillStyle='#000a';x2.fillRect(8,108,V-16,62);
+    const left=foes.filter(e=>e.hp>0).length;
+    let y=wrap(M.goal?M.goal+(timer?' '+Math.ceil(timer/60)+'s':''):M.g==='f'?'Hold the ground beside the banner':(M.arena?'Defeat every enemy':GOAL[M.g])+(timer?' '+Math.ceil(timer/60)+'s':''),125,14);
+    y=wrap('Enemies left: '+left+(M.g==='c'?'. Found: '+(3-clues.length)+' of 3':'')+(!left&&!timer?'. Go right':''),y,13);
     if(deadline&&luna.caged)wrap('Execution in '+Math.ceil(deadline/60)+'s',y,16);
     return}
   x2.fillStyle='#050a18dd';x2.fillRect(0,0,V,VH);
@@ -355,10 +430,10 @@ function draw(){
     wrap(M.say[line],ty,19);
   }else{
     fill(pics[state==='lost'?'villains':'key'],0,0,V,ty-60);
-    wrap({won:'Mission complete',lost:'You have fallen',end:'Story complete'}[state],ty-20,30);
-    wrap(state==='lost'?(S===6?`Best wave: ${save.best||0}. Tap to retry.`:'Tap to retry, or use Menu.'):state==='end'?STORIES[S][3]:'Your progress is saved.',ty+20,18);
+    wrap({lost:'You have been killed',part:'Part '+(part+1)+' of '+PARTS+' complete',won:'Mission complete',end:'Story complete'}[state],ty-20,30);
+    wrap(state==='lost'?(S===6?`Best wave: ${save.best||0}.`:'Your progress here is kept.'):state==='end'?STORIES[S][3]:state==='part'?'Catch your breath. The mission continues.':'Your progress is saved.',ty+20,18);
   }
-  wrap('Tap to continue',ty+110,14);
+  wrap(state==='lost'?'Tap to continue from where you stopped':'Tap to continue',ty+110,14);
 }
 function joystick(){
   const j=$('joy'),k=$('knob');let id=null;
@@ -458,8 +533,119 @@ function howl(){
 addEventListener('pointerdown',audio);
 $('snd').onclick=()=>{muted=!muted;audio();if(out)out.gain.value=muted?0:1;$('snd').textContent='Sound: '+(muted?'off':'on')};
 $('quit').onclick=menu;
+// [story, title, hero, blurb, win, loss, missions "title|type|name|objective"]
+// types: h hunt, c collect 3 items, v survive, r rescue, e escort, p protect, m mini boss, B final boss
+const BOOK={};
+[[9,'Moonrise Roommate','Tessa','She woke three years before the wedding that ended in her death.','Tessa chooses Cole as his equal.','Her second life ends like the first.',`
+The housing mix-up|c|Room key|Collect 3 keys before the campus guards stop you
+Roommate war|h|Cole's rival|Clear the hallway outside your new apartment
+Nightmare|v|Night intruder|Survive the attack that wakes you at night
+The other Alpha|m|Alpha Strand|Defeat the Alpha who will not stop courting you
+The mate spark|h|Jealous wolf|Get across campus after Cole's wolf reacts to you
+Brielle returns|c|Spy note|Find 3 notes Brielle's spy left behind
+Save your brother|r|Milo|Free your little brother from the kidnappers
+Protect your parents|e|Mother|Escort your mother past the ambush
+Jude's warning|c|Clue|Collect 3 clues about your first death
+Under attack|p|Cole|Protect Cole while he recovers
+Brielle's confession|m|Brielle|Corner Brielle and make her admit the truth
+The conspirators strike|v|Hired wolf|Hold your ground when both packs are betrayed
+The truth of your death|B|The mastermind|Defeat the one who ruined your first life
+Your own choice|e|Cole|Walk back with Cole as equals`],
+[10,"The Heir's Secret",'Nia','A wolfless girl carries the heir of her sister’s mate.','Nia survives and Dorian must earn her back.','Nia and her child are lost.',`
+The secret mark|h|Night rogue|Slip home without anyone seeing the mark
+Road to Ashbourne|e|Mother|Get your mother safely to Ashbourne land
+The banquet|c|Secret|Gather 3 things that could expose you
+Cassia's eyes|h|Cassia's maid|Escape the people following you
+The healer's road|v|Cellar thug|Survive the underground district
+The sacred blessing|h|Palace guard|The heir light chose you. Get out of the hall
+Liora leaves|e|Liora|Guard your heartbroken sister to the gate
+The palace turns|v|Angry servant|Endure the mob in the corridors
+The witch's lie|c|Proof|Find 3 proofs that you did not drain Princess Wren
+Guard the unborn|p|Nia|Protect yourself and your baby from assassins
+Cast out|h|Royal hunter|Dorian rejected you. Escape the palace
+Thirty days|c|Moon herb|Gather 3 moon herbs before your time runs out
+The truth comes out|m|Witch|Force the witch to reveal who paid her
+Unmask Cassia|B|Cassia|Defeat Cassia before the whole court
+Dorian's penance|e|Dorian|Lead the king home, on your terms`],
+[11,'Crown After Rejection','Ivy','Her twin’s lies got her rejected before the whole pack.','Ivy stands as Lycan Queen.','Nadia’s lies become the truth.',`
+The rejection|h|Pack bully|Leave the ceremony hall through the jeering pack
+Flight to Rhys|e|Rhys|Reach the Lycan border with Rhys
+A new home|v|Gareth's man|Fight off the men sent to drag you back
+The king's threat|m|Royal enforcer|Stand with Rhys against King Oren's enforcer
+The drugged night|c|Evidence|Find 3 pieces proving Nadia drugged Rhys
+The healer's secret|c|Record|Collect 3 healer records about Gareth
+The secret lovers|h|Brock's scout|Follow Nadia to her meeting with Brock
+Catch Brock|m|Brock|Defeat Gareth's false best friend
+Escort the healer|e|Healer|Bring your witness to the assembly alive
+The royal assembly|B|Gareth|Expose the truth and defeat Gareth
+The coronation blade|p|Ivy|Survive Nadia's last attack
+The new queen|v|Loyalist|Defend Rhys's coronation`],
+[12,"The White Fang's Second Moon",'Rosa','A rejected omega awakens as a white wolf.','Rosa rises beside the Lycan King.','Rosa stays forsaken.',`
+Three cruel years|c|Belonging|Collect 3 belongings before you flee
+The cells|h|Dahlia's guard|Break out of the pack cells
+Save Tara|r|Tara|Free your one true friend
+The cliff|e|Tara|Run with Tara to the river
+The cursed lands|v|Feral wolf|Survive the night in Lycan territory
+The feral king|m|Magnar's beast|Calm the Lycan King's beast by beating it back
+The contract mate|h|Northern enemy|Prove your worth to the Northern Pack
+Mina's blade|c|Clue|Find 3 clues to who wants you dead
+The duel|m|Alpha Colton|Colton claims you. Defeat him
+White wolf|v|Colton's wolf|Awaken and hold off Colton's men
+Your mother's fire|c|Ash letter|Find 3 letters about your mother's death
+Vex's trap|r|Magnar|Free the poisoned king from his brother
+Rogue war|h|Vex rogue|Drive Vex's rogues from the pack
+The reckoning|B|Dahlia|Defeat the sister who took everything`],
+[13,'The Hidden Crescent','Amara','The king searches for a woman without knowing she is his wife.','Amara is crowned his true mate.','The false Luna keeps the throne.',`
+The unwanted bride|e|Lydia|Reach the palace through a bandit road
+The false claim|c|Sign|Find 3 signs that Odette is lying
+Odette's meetings|h|Varr's agent|Track Odette's secret messengers
+The Queen's evidence|c|Stolen letter|Recover 3 royal letters for Queen Helene
+Poison plot|r|Queen Helene|Rescue the Queen Mother before the poison
+Endure no more|e|Lydia|Escape the palace with your maid
+The border|h|Border rogue|Cross out of the Lycan kingdom
+A safe roof|v|Night raider|Defend your hiding place
+Varr's officers|m|Varr's captain|Capture the officer who knows the plan
+The return|e|Bryn|Come back to the palace on your own terms
+The last poison|c|Vial|Find 3 poison vials before anyone drinks
+Guard the birth|p|Odette|Protect Odette while her child is born
+The Moon Council|B|King Varr|Defeat Varr and show your mark`],
+[14,"The Kingmaker's Choice",'Sage','Reborn, she chooses the cursed Alpha, not the man who killed her.','Sage has chosen the kingmaker.','She is betrayed a second time.',`
+The new choice|h|Mocking noble|Choose Lucan and walk past the mockers
+Lucan's road|e|Lucan|Guard your new mate on the journey home
+The curse|c|Rune|Find 3 runes about the witch's curse
+Win the allies|c|Alliance seal|Collect 3 seals from loyal leaders
+Spies in the house|m|Aldric's spy|Catch the spy sent by Aldric
+The broken treaty|v|Invader|Hold the border Aldric left open
+Save the villagers|r|Villager|Free the people taken in the crisis
+The long retreat|e|Healer|Bring the royal healer through enemy ground
+Lucan falls|p|Lucan|Protect Lucan while his life hangs on
+The curse breaks|m|Curse beast|Defeat the last shadow of the curse
+Take the throne|B|Aldric|Defeat Aldric and end his rule
+The assassination plot|c|Plan|Find 3 parts of Vivienne's plan
+The last sister|B|Vivienne|Stop Vivienne before she strikes`],
+[15,'Nine Moons of Sorrow','Isla','Seven lost children, and a lie about her nine tails.','Isla takes back her power.','Her last tail is gone.',`
+Sign and leave|h|Council guard|Leave the kingdom that cast you out
+Rogue territory|v|Rogue|Survive the rogues hunting you
+The auction|r|Captive girl|Free a captive from the slave auction
+Out of the city|e|Captive girl|Lead her through the black market
+A new pack|m|Market boss|Defeat the man who tried to sell you
+The false count|c|Record|Find 3 healer records about your tails
+The royal healer|m|Royal healer|Make the healer confess the lie
+Corvin's trust|h|Raider|Fight beside Alpha Corvin
+The child between worlds|p|Isla|Protect yourself through a dangerous pregnancy
+The hidden rite|c|Dark page|Collect 3 pages of the forbidden magic
+The stolen tails|v|Shadow wolf|Survive Corvin's shadow wolves
+Save your child|r|Child|Free your child from the spell
+The last tail|B|Alpha Corvin|Take your power back from Corvin`]
+].forEach(([i,title,hero,blurb,win,lose,list])=>{
+  STORIES[i]=[title,hero,blurb,win,lose,[]];BOOK[i]=list.trim().split('\n').map(x=>x.split('|'));
+  LOOK[i]=[true,['#3a1d10','#101014','#8a3b1f','#e8e4da','#5a2c14','#161616','#d8c9a0'][i-9],['#284b72','#5a3048','#2b5a52','#6a2430','#4a3a6a','#3a5a2a','#7a4a20'][i-9]];
+  CAPTIVE[i]=[true,'#5a2c14','#8a5a7a','Friend'];
+});
+const story=i=>i<6||i>8;
+if(save.ver!==2){for(let i=9;i<16;i++){delete save.at[i];delete (save.top||{})[i]}save.done=save.done.filter(i=>i<9);save.ver=2;persist()}
 joystick();addEventListener('resize',resize);resize();
-$('c').onpointerdown=()=>{if(state!=='fight')press('j')};
+$('c').onpointerdown=e=>{if(state==='choose')choose(Math.floor(3*e.clientX/innerWidth));else if(state!=='fight')press('j')};
 menu();
 </script>
 </body>
