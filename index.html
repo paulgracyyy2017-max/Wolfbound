@@ -63,6 +63,11 @@ const SAY=[0,
 [['Vera: Who paid you?','Mercenary: Your best friend.'],['Guard: He warned us about you.','Vera: Not enough.'],['Friend: Your father never saw it coming.','Vera: You will.']]];
 const persist=()=>{try{localStorage.setItem('wolfbound',JSON.stringify(save))}catch(e){}};
 const rank=()=>['Omega','Warrior','Beta','Alpha'][Math.min(3,Math.floor(save.done.filter(i=>story(i)).length/2))];
+function howto(){
+  const m=$('menu');m.innerHTML='<h2 style="text-align:center">How Wolfbound works</h2>';
+  for(const t of['1. Choose a story. Every story is free, and its missions unlock one at a time.','2. Each mission is five parts: fight your way in, search for clues, do the story task, face the counterattack and win the showdown. Then you choose who to walk away with.','3. Fight in a side view with depth: move and dodge with the joystick, jump obstacles, break rocks and switch into wolf form.','4. Earn coins from every mission and spend them on recruits, a silver blade and armour. Your rank rises as you finish stories.','5. Free modes: Survival Arena, Alpha Tournament and Pack Wars.']){const p=document.createElement('p');p.style.cssText='max-width:700px;margin:12px auto;text-align:left';p.textContent=t;m.appendChild(p)}
+  const b=document.createElement('button');b.textContent='Back';b.onclick=menu;m.appendChild(b);m.scrollTop=0;
+}
 function missions(i){
   const m=$('menu'),open=save.done.includes(i)?99:Math.max(save.top[i]||0,save.at[i]||0);
   m.innerHTML=`<h2 style="text-align:center">${STORIES[i][0]}</h2><p>Finish a mission to unlock the next one.</p>`;
@@ -98,8 +103,9 @@ for(const k of['coins','pack','land','best'])save[k]=Number(save[k])||0;
 function menu(){
   persist();cancelAnimationFrame(raf);$('game').hidden=true;const m=$('menu');m.hidden=false;
   m.innerHTML=`<img class="top" src="${ASSETS.key}" alt="Wolfbound"><h1 hidden>WOLFBOUND</h1><p style="text-align:center">Battle for the pack. Coins: ${save.coins}. Earn coins to grow your pack.</p>`;
+  {const hb=document.createElement('button');hb.innerHTML='<span><b>How to play</b><br><small>Learn the game in one minute</small></span>';hb.onclick=howto;m.appendChild(hb)}
   [0,1,2,3,4,5,9,10,11,12,13,14,15,6,7,8].forEach(i=>{const s=STORIES[i];const b=document.createElement('button');
-    b.innerHTML=`<img src="${ASSETS[['key','s1','s2','s3','woman','man','s1','s2','villains'][i]||['s1','woman','s2','face','key','s3','villains','forest'][i-9]]}" alt=""><span><b>${s[0]}</b>${story(i)?', '+(BOOK[i]||PLAN[i]).length+' missions':''}${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small></span>`;
+    b.innerHTML=`<img src="${ASSETS[['key','s1','s2','s3','woman','man','s1','s2','villains'][i]||['s1','woman','s2','face','key','s3','villains','forest'][i-9]]}" alt=""><span><b>${s[0]}</b>${story(i)?', '+(save.done.includes(i)?(BOOK[i]||PLAN[i]).length:Math.max(save.top[i]||0,save.at[i]||0))+'/'+(BOOK[i]||PLAN[i]).length+' missions':''}${save.done.includes(i)?' (won)':''}<br><small>${s[2]}</small></span>`;
     b.onclick=()=>{if(story(i)){missions(i);return}S=i;stage=(save.at||{})[i]||0;m.hidden=true;resize();$('game').hidden=false;audio();howl();setup();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)};
     m.appendChild(b)});
   shop(m);
@@ -158,7 +164,7 @@ function mission(){
 // The person you fight for, and the choice at the end: [captive is a woman, name, question, wrong choice, wrong choice]
 const BOND={0:[true,'Luna','Who is your true Luna?','Rival’s spy','False Luna'],1:[true,'Sister','Which one is your real sister?','The traitor','A decoy'],2:[false,'Father','Who walks home with you?','Creditor','Arena boss'],3:[false,'Old friend','Who stood by the Omega?','Bully','Old Alpha'],4:[false,'Elder','Who will rebuild the pack with you?','Invader','Deserter'],5:[false,'Witness','Who tells the truth about your father?','Traitor friend','Hired man'],
 9:[false,'Cole','Who do you walk beside?','Alpha Strand','The mastermind'],10:[false,'Dorian','Which king do you choose?','A false envoy','Cassia’s ally'],11:[false,'Rhys','Which king do you choose?','Gareth','Brock'],12:[false,'Magnar','Which Lycan King is your true mate?','Alpha Colton','Vex'],13:[false,'Cassian','Which king will you stand beside?','King Varr','A false king'],14:[false,'Lucan','Whom do you crown?','Aldric','A pretender'],15:[false,'Loyal healer','Who do you trust to walk with you?','Alpha Corvin','King Draxen']};
-let walls=[],logs=[],flash=0,note='',picked=false,tried=[],order=[];
+let gain=0,tut=-1,walls=[],logs=[],flash=0,note='',picked=false,tried=[],order=[];
 function bind(){const B=BOND[S];CAPTIVE[S]=[B[0],B[0]?'#5a2c14':'#1c120d',B[0]?'#8a5a7a':'#2a5a8a',B[1]]}
 function advance(){
   const x=hero.x,c=cam,keep={hp:Math.min(100,hero.hp+40),wolf:hero.wolf,morph:hero.morph,z:hero.z,f:1};
@@ -226,7 +232,7 @@ function setup(){
     for(let i=0;i<extra;i++){const t=[0,5,1,4][(i+stage)%4],T=TYPES[t];foes.push({x:Math.round(700+(i+1)*(END-900)/(extra+1)),name:'Enemy',type:t,hp:T[0],max:T[0],sp:T[1],dmg:T[2],size:T[3],f:-1,cd:40,wind:0,flash:0})}
     for(const e of foes){e.hp=e.max=e.max*(1+lv*.12);e.dmg*=1+lv*.07;e.sp*=1+lv*.04}}
   foes.forEach((e,i)=>e.z=[0,-30,30,-15,15][i%5]);
-  state='intro';walls=[];logs=[];if(story(S)){state='fight';picked=false;tried=[];bind();flash=300;note=part?M.goal:STORIES[S][1]+': '+M.goal;
+  state='intro';walls=[];logs=[];tut=-1;if(story(S)){tut=!save.tut&&stage===0&&part===0?0:-1;state='fight';picked=false;tried=[];bind();flash=300;note=part?M.goal:STORIES[S][1]+': '+M.goal;
     const B=BOND[S],o=[B[1],B[3],B[4]],r=(stage+S)%3;order=o.slice(r).concat(o.slice(0,r));
     walls=[{x:850,hp:60},{x:1500,hp:90}];logs=[];
     if(part===PARTS-1&&!M.cage)luna={x:1600,f:-1,hit:0,hp:100,caged:1,free:0}}
@@ -276,6 +282,8 @@ function update(){
   else if(!hero.block){const v=hero.wolf?6:4;if(keys.a){hero.x-=v;hero.f=-1}if(keys.d){hero.x+=v;hero.f=1}}
   hero.x=Math.max(30,Math.min(END-70,hero.x));
   if(fx)fx--;
+  if(tut===0&&hero.x>260)tut=1;else if(tut===1&&foes.some(e=>e.hp<e.max))tut=2;else if(tut===2&&keys.s)tut=3;else if(tut===3&&hero.air)tut=4;
+  if(tut===4){if(!(tick%300))tut=-1;if(tut<0){save.tut=1;persist()}}
   for(const w of walls)if(hero.x>w.x-45&&hero.x<w.x+20)hero.x=w.x-45;
   if(story(S)&&M.g!=='walk'&&tick%270===269)logs.push(hero.x+430);
   logs=logs.map(x=>x-4).filter(x=>{if(x<hero.x-420)return false;if(Math.abs(x-hero.x)<28&&!hero.air&&hero.dodge<=25&&!hero.inv){hurt(8);return false}return true});if(hero.air)hero.air--;hero.z=Math.max(-50,Math.min(50,hero.z+((keys.x?1:0)-(keys.w?1:0))*3));
@@ -335,7 +343,7 @@ function update(){
   if(done){
     if(story(S)&&part<PARTS-1){advance();return}
     if(story(S)&&!picked){state='choose';return}
-    save.at=save.at||{};save.coins+=40+(save.land||0)*20;
+    save.at=save.at||{};gain=40+(save.land||0)*20;save.coins+=gain;
     if(story(S)){save.top=save.top||{};save.top[S]=Math.max(save.top[S]||0,stage+1)}
     if(S===6)save.best=Math.max(save.best||0,stage+1);
     if(S===8)save.land=(save.land||0)+1;
@@ -411,6 +419,7 @@ function draw(){
   x2.font='14px Georgia';x2.fillStyle='#fff';x2.textAlign='left';x2.fillText(`${S===6?'':stage+1+'/'+count()+' '}${M.t}${story(S)?', part '+(part+1)+'/'+PARTS:''}`,14,102);
   if(state==='choose'){choiceScreen();return}
   if(state==='fight'){
+    if(tut>=0){x2.fillStyle='#000c';x2.fillRect(8,gy+36,V-16,48);wrap(['How to play: push the joystick right to move.','Tap Attack to hit the enemy.','Tap Block to shield yourself when an enemy shows !','Tap Jump to leap over logs and spikes.','Heavy hits hard. Dodge rolls past attacks. Wolf is your power.'][tut],gy+56,13)}
     if(flash){flash--;x2.fillStyle='#000c';x2.fillRect(8,VH*.27,V-16,100);wrap(note,VH*.27+28,16)}
     x2.fillStyle='#000a';x2.fillRect(8,108,V-16,62);
     const left=foes.filter(e=>e.hp>0).length;
@@ -431,7 +440,7 @@ function draw(){
   }else{
     fill(pics[state==='lost'?'villains':'key'],0,0,V,ty-60);
     wrap({lost:'You have been killed',part:'Part '+(part+1)+' of '+PARTS+' complete',won:'Mission complete',end:'Story complete'}[state],ty-20,30);
-    wrap(state==='lost'?(S===6?`Best wave: ${save.best||0}.`:'Your progress here is kept.'):state==='end'?STORIES[S][3]:state==='part'?'Catch your breath. The mission continues.':'Your progress is saved.',ty+20,18);
+    wrap(state==='lost'?(S===6?`Best wave: ${save.best||0}.`:'Your progress here is kept.'):state==='end'?STORIES[S][3]:state==='part'?'Catch your breath. The mission continues.':'+'+gain+' coins. The next mission is unlocked.',ty+20,18);
   }
   wrap(state==='lost'?'Tap to continue from where you stopped':'Tap to continue',ty+110,14);
 }
